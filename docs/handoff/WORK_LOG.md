@@ -2126,3 +2126,5 @@ are not independent evidence.
 **Checks:** pytest 1055 passed, 16 failed (the SVR tests that need
 scikit-learn); ruff check and format pass; `git diff --check` clean. **No live
 run.**
+
+Published as [PR #168](https://github.com/cagriinan46/eye-tracker/pull/168) (OPEN, UNMERGED; base `main`, after #167), commit `b48b59b`.

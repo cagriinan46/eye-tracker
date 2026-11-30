@@ -282,4 +282,7 @@ input.web-target::placeholder { color: var(--muted); }
 .stepper button:disabled { opacity: .35; }
 .stepper output { min-width: 84px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 550; }
 #gestureDefaults { margin-top: 14px; }
+.gesture-controls { display: flex; flex: none; align-items: center; gap: 12px; }
+.gesture-select:disabled, .gesture-off .stepper { opacity: .45; }
+.time-row:has(.toggle[aria-checked="false"]) h3, .gesture-off h3 { color: var(--muted); }
 .gesture-select { flex: none; min-width: 220px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 14px; }

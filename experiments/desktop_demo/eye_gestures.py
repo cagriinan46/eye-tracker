@@ -44,7 +44,9 @@ HELD = {
     "brows": ("browInnerUp", 0.6, 0.4, 0.55, 0.4),
 }
 # Scores at or above these during an eye closure mean it is part of another
-# expression, not a wink (none of them occurred during recorded winks).
+# expression, not a wink (none of them occurred during recorded winks). This guards
+# winks against talking and expressions, so it applies even when the expression's
+# own gesture is switched off.
 WINK_VETO = {"mouth_open": 0.3, "pucker": 0.5, "brows": 0.6}
 FACE_GESTURES = ("smile", *HELD)
 # Rest scores in the recordings. On another day (light, posture) a face can rest
@@ -89,6 +91,9 @@ class EyeGestures:
         self.holds = {name: spec[4] for name, spec in HELD.items()}
         self.history = {name: deque(maxlen=BASELINE_SAMPLES) for name in REST}
         self.active = set()
+        # Gestures switched on in Settings; None detects all. Switched-off ones never
+        # emit an event, hold the cursor or start a hold timer.
+        self.enabled = None
         self.reset()
 
     def configure(self, settings):
@@ -114,6 +119,9 @@ class EyeGestures:
         self.held_fired = dict.fromkeys(HELD, False)
         self.active = set()
         self.last = None
+
+    def detects(self, name):
+        return self.enabled is None or name in self.enabled
 
     @property
     def pending(self):
@@ -168,13 +176,18 @@ class EyeGestures:
             mean = sum(self.asymmetry) / len(self.asymmetry)
             if not self.long_fired and not self.vetoed and duration <= self.wink_max:
                 if mean >= self.right_asymmetry and duration >= self.right_min:
-                    self._emit(events, "wink_right", stamp)
+                    if self.detects("wink_right"):
+                        self._emit(events, "wink_right", stamp)
                 elif mean <= self.left_asymmetry and duration >= self.left_min:
-                    self._emit(events, "wink_left", stamp)
+                    if self.detects("wink_left"):
+                        self._emit(events, "wink_left", stamp)
             self.start = None
         self.active = set()
         for name, (_, fire, rearm, hold_level, _) in HELD.items():
             value = values.get(name)
+            if not self.detects(name):
+                self.held_since[name], self.held_fired[name] = None, False
+                continue
             if value is None:
                 continue
             shift = self.shift(name, value, fire)
@@ -191,7 +204,9 @@ class EyeGestures:
                     self._emit(events, name, stamp)
             elif value < fire:
                 self.held_since[name] = None
-        if smile is not None:
+        if not self.detects("smile"):
+            self.smiling, self.smile_since, self.smile_fired = False, None, False
+        elif smile is not None:
             shift = self.shift("smile", smile, SMILE_ON)
             smile_on, smile_off = SMILE_ON + shift, SMILE_OFF + shift
             self.smiling = smile >= SMILING + shift

@@ -496,12 +496,12 @@ are unmeasured. Windows is not supported.
   - **Kaş kaldırma**: `browInnerUp` ≥ 0.6 held 0.4 s. Recorded 0.94–0.96;
     it appeared in no other phase.
   - **Dudak büzme**: `mouthPucker` ≥ 0.7 held 0.8 s. Talking also reached
-    0.7+ for 0.73 s, so the default action is Kapalı.
+    0.7+ for 0.73 s, so it is switched off by default.
 
   Every gesture (winks, smile, mouth, pucker, brows) chooses one action in
   Settings → "Yüz hareketleri": Sol tık, Sağ tık, Çift tık, Kaydırmayı
-  başlat/durdur, Klavyeyi aç/kapat, Menüyü aç/kapat, Kafa ortala or Kapalı.
-  - Defaults: mouth → scroll, brows → double click, pucker → off.
+  başlat/durdur, Klavyeyi aç/kapat, Menüyü aç/kapat or Kafa ortala.
+  - Defaults: mouth → scroll, brows → double click, pucker → Kafa ortala.
   - Each gesture's hold time is a per-user setting.
   - While an enabled gesture is active, the cursor is held, because these
     expressions shift the head-pitch reading. An open mouth shifted it by up
@@ -510,6 +510,21 @@ are unmeasured. Windows is not supported.
     ends.
   - An eye closure during an open mouth, pucker or raised brows is not a wink.
     This removed the false wink recorded while opening the mouth.
+- **Per-gesture switches (Fatih's report, 2026-11-30):** with pucker set to
+  "Kapalı", the app still detected it and showed "Dudak büzme → kapalı".
+  "Kapalı" was only an action; the detector ran every gesture. Each gesture
+  now has its own switch in its "Yüz hareketleri" row (`<gesture>_enabled`),
+  and "Kapalı" is gone from the action list.
+  - A switched-off gesture is not detected: no event, no hint, no cursor
+    hold, no hold timer, and it does not use up the 0.35 s refractory time.
+    Its action and hold time stay saved and are greyed out.
+  - Exception: the "Kaydırmayı durdur" gesture is detected while a head
+    scroll runs even if switched off, so a scroll can always be ended.
+  - The wink veto still uses the mouth, pucker and brow scores when those
+    gestures are off. It guards winks against talking and expressions.
+  - Saved files from before keep their meaning: an action of "off" loads as
+    switched off, and any other saved action as switched on. Pucker is off
+    by default.
   - Replay on the second recording: winks 6 right and 7 left for 5
     requested each, with no wrong side and nothing while talking or
     blinking. Mouth 3/3, pucker 4, brows 8. Remaining false events: 3 winks

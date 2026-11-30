@@ -261,10 +261,17 @@ class MacOSDesktop:
         settings = getattr(self.api, "gesture_settings", None)
         if settings is not None:
             self.gestures.configure(settings())
+        actions = self.api.wink_actions()
+        stop = self.api.scroll_stop()
+        # A gesture switched off in Settings is not detected, except the chosen stop
+        # gesture while a head scroll runs, so a scroll can always be ended.
+        enabled = {name for name, action in actions.items() if action != "off"}
+        if self.toolbar.head_scroll is not None or self.toolbar.head_scroll_pending:
+            enabled.add(stop)
+        self.gestures.enabled = enabled
         events = self.gestures.feed(eye_samples)
         if self.gestures.pending and self.wink_point is None:
             self.wink_point = self.mouse_location()
-        actions = self.api.wink_actions()
         # Smiles, an open mouth, a pucker or raised brows reshape the face mesh and
         # read as head tilts (up to 11 degrees for an open mouth in Fatih's
         # recordings), so the cursor is held while an enabled one is in progress.
@@ -294,7 +301,6 @@ class MacOSDesktop:
             self.smile_point = self.mouse_location()
         elif not holding and not any(e in FACE_GESTURES for e in events):
             self.smile_point = None
-        stop = self.api.scroll_stop()
         for event in events:
             logger.info(
                 "gesture %s scroll=%s pending=%s",
@@ -307,7 +313,7 @@ class MacOSDesktop:
                 if event == stop or actions.get(event) == "scroll":
                     self.toolbar.stop_head_scroll()
                 continue
-            if event == "long_blink" or self.toolbar.paused:
+            if event == "long_blink" or self.toolbar.paused or actions.get(event, "off") == "off":
                 continue
             point = self.smile_point if event in FACE_GESTURES else self.wink_point
             self.perform(event, actions.get(event, "off"), point or self.mouse_location())

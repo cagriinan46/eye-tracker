@@ -2187,3 +2187,16 @@ The squash made #168 and #170 show false conflicts. `main` was merged into
 branch already contained #167). That branch was then merged into
 `experiment/169-rigid-head-pose`. Neither branch shows conflicts against
 `main` any more. Merged feature branches were not deleted.
+
+## 2026-12-01 00:45 +03:00 — correction: PR #168 merged into main
+
+Verified: [PR #168](https://github.com/cagriinan46/eye-tracker/pull/168) is
+**MERGED** into `main` at 2026-11-30T21:33:40Z as squash `1573dd6`. `git diff
+origin/main origin/fix/160-wink-hold` is empty.
+
+PR #170 then showed conflicts in CURRENT_STATE and WORK_LOG again. Cause: the
+repository squash-merges, and #170 was built on #168's branch. The squash
+commit is new to #170's history, so Git saw the same documentation edits twice.
+`main` was merged into `experiment/169-rigid-head-pose` with `-s ours`, which
+leaves the tree unchanged. #170 is the last stacked branch; new branches will
+start from an updated `main` after the previous PR merges.

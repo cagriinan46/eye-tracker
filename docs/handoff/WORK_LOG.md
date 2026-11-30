@@ -1952,3 +1952,5 @@ feel, gestures and `--perf-diagnostics`, and compare with
 `EYE_TRACKER_DUAL_MEDIAPIPE=1` if anything feels worse. Task B (rigid-point
 head pose) needs a new recording with landmarks and a preregistered criterion
 before it starts.
+
+Published as [PR #166](https://github.com/cagriinan46/eye-tracker/pull/166) (OPEN, UNMERGED; base `fix/160-gesture-switches`), commit `b0bc214`.

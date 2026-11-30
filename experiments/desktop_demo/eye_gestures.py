@@ -22,6 +22,8 @@ gestures and re-tested the wink thresholds on new data:
   wrong side and no false events while talking or blinking
 """
 
+from collections import deque
+
 CLOSE_START = 0.45  # an episode starts when either eye reaches this score
 CLOSE_END = 0.40  # and ends when both are below this
 RIGHT_ASYMMETRY = 0.07  # mean(right - left) at or above: right wink
@@ -45,6 +47,13 @@ HELD = {
 # expression, not a wink (none of them occurred during recorded winks).
 WINK_VETO = {"mouth_open": 0.3, "pucker": 0.5, "brows": 0.6}
 FACE_GESTURES = ("smile", *HELD)
+# Rest scores in the recordings. On another day (light, posture) a face can rest
+# higher; on 2026-11-30 the cursor was held 30-82% of the time. Every level is
+# raised by how far the user's recent resting score (25th percentile of the last
+# ~10 s) sits above these values.
+REST = {"smile": 0.03, "mouth_open": 0.04, "pucker": 0.09, "brows": 0.23}
+BASELINE_SAMPLES = 300
+BASELINE_MIN_SAMPLES = 30
 SMILE_HOLD_SECONDS = 0.4
 REFRACTORY_SECONDS = 0.35
 MAX_GAP_SECONDS = 0.25
@@ -78,6 +87,7 @@ class EyeGestures:
         self.wink_max, self.long_blink = WINK_MAX_SECONDS, LONG_BLINK_SECONDS
         self.smile_hold = SMILE_HOLD_SECONDS
         self.holds = {name: spec[4] for name, spec in HELD.items()}
+        self.history = {name: deque(maxlen=BASELINE_SAMPLES) for name in REST}
         self.active = set()
         self.reset()
 
@@ -109,6 +119,19 @@ class EyeGestures:
     def pending(self):
         """True while an eye closure (a possible wink) is in progress."""
         return self.start is not None
+
+    def shift(self, name, value, fire):
+        """How far this user's recent resting score sits above the recorded rest.
+
+        Only values below the (unshifted) fire level count as rest, so deliberate
+        gestures never raise the baseline.
+        """
+        history = self.history[name]
+        if value < fire:
+            history.append(value)
+        if len(history) < BASELINE_MIN_SAMPLES:
+            return 0.0
+        return max(0.0, sorted(history)[len(history) // 4] - REST[name])
 
     def _emit(self, events, name, stamp):
         if self.last_event is None or stamp - self.last_event >= REFRACTORY_SECONDS:
@@ -154,6 +177,8 @@ class EyeGestures:
             value = values.get(name)
             if value is None:
                 continue
+            shift = self.shift(name, value, fire)
+            fire, rearm, hold_level = fire + shift, rearm + shift, hold_level + shift
             if value >= hold_level:
                 self.active.add(name)
             if value < rearm:
@@ -167,15 +192,17 @@ class EyeGestures:
             elif value < fire:
                 self.held_since[name] = None
         if smile is not None:
-            self.smiling = smile >= SMILING
+            shift = self.shift("smile", smile, SMILE_ON)
+            smile_on, smile_off = SMILE_ON + shift, SMILE_OFF + shift
+            self.smiling = smile >= SMILING + shift
             if self.smiling:
                 self.active.add("smile")
-            if self.start is not None or smile < SMILE_OFF:
+            if self.start is not None or smile < smile_off:
                 # A squint during a wink raises the smile score; never count it.
                 self.smile_since = None
-                if smile < SMILE_OFF:
+                if smile < smile_off:
                     self.smile_fired = False
-            elif smile >= SMILE_ON and not self.smile_fired:
+            elif smile >= smile_on and not self.smile_fired:
                 if self.smile_since is None:
                     self.smile_since = stamp
                 if stamp - self.smile_since >= self.smile_hold:

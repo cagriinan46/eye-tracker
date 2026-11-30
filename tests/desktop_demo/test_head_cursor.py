@@ -143,3 +143,19 @@ def test_validate_head_assets_reports_missing_face_model(tmp_path, monkeypatch) 
     monkeypatch.setenv("EYE_TRACKER_BLINK_MODEL", str(tmp_path / "missing.task"))
     with pytest.raises(RuntimeError, match="Kafa imleci"):
         settings.validate_head_assets()
+
+
+def test_head_engine_eye_state_only_pauses_on_bilateral_closure() -> None:
+    engine = HeadEngine.__new__(HeadEngine)
+    engine.eye_closure = EyeClosure(HeadEngine.minimum_eye_open)
+    open_eyes = [_eye(0, 3), _eye(50, 3)]
+    engine.pair = SimpleNamespace(observe=lambda frame, ns: ([1.0, 2.0], open_eyes, "valid"))
+    engine.observe(None, 0)
+    one_small = [_eye(0, 0.5), _eye(50, 3)]  # head turned: one eye looks closed
+    engine.pair = SimpleNamespace(observe=lambda frame, ns: ([1.0, 2.0], one_small, "valid"))
+    engine.observe(None, 0)
+    assert engine.eyes_closed is False  # was None, which froze the cursor
+    both = [_eye(0, 0.5), _eye(50, 0.5)]
+    engine.pair = SimpleNamespace(observe=lambda frame, ns: ([1.0, 2.0], both, "valid"))
+    engine.observe(None, 0)
+    assert engine.eyes_closed is True

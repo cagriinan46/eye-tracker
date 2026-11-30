@@ -2037,3 +2037,26 @@ format pass; `git diff --check` clean. **No live run**; the Settings page was
 not rendered.
 
 Published as [PR #167](https://github.com/cagriinan46/eye-tracker/pull/167) (OPEN, UNMERGED; base `perf/160-single-mediapipe`), commit `84a56f8`.
+
+## 2026-12-01 00:20 +03:00 — correction: #165 and #166 merged into stacked branches, not main; carried by #167
+
+Verified on GitHub:
+- [PR #164](https://github.com/cagriinan46/eye-tracker/pull/164) **MERGED**
+  into `main` at 2026-11-30T20:13:04Z as squash `65da7c6`.
+- [PR #165](https://github.com/cagriinan46/eye-tracker/pull/165) **MERGED**
+  at 20:13:20Z as `a6d229f`, but into `fix/160-desktop-stutter`, not `main`.
+- [PR #166](https://github.com/cagriinan46/eye-tracker/pull/166) **MERGED**
+  at 20:54:24Z as `8b800b9`, but into `fix/160-gesture-switches`, not `main`.
+
+They had not been retargeted to `main` first. `main` therefore has neither the
+per-gesture switches nor the shared Face Landmarker (`git grep` on
+`origin/main`: no `pucker_enabled`, no `EYE_TRACKER_DUAL_MEDIAPIPE`).
+Earlier entries recording them as pending review are now superseded by this.
+
+`main`'s tree equals `4539fb5` (`git diff origin/main 4539fb5` empty), which is
+an ancestor of `feature/160-magnet-strength`. A plain merge showed false
+conflicts because #164 was squashed. `main` was therefore merged into the
+branch with `-s ours` (`58b92c9`; tree unchanged; no conflicts against `main`
+afterwards). With Fatih's approval, PR #167 was retargeted to `main`; it now
+carries #165, #166 and the magnet strength. The merged stacked branches were
+not deleted.

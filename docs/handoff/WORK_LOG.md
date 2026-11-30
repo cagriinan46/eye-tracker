@@ -1954,3 +1954,46 @@ head pose) needs a new recording with landmarks and a preregistered criterion
 before it starts.
 
 Published as [PR #166](https://github.com/cagriinan46/eye-tracker/pull/166) (OPEN, UNMERGED; base `fix/160-gesture-switches`), commit `b0bc214`.
+
+## 2026-11-30 23:53 +03:00 — Issue #160: live A-vs-dual check of the single Face Landmarker; Fatih keeps A
+
+Fatih ran head mode on his Mac from the repository checkout on
+`perf/160-single-mediapipe`. First the shared landmarker (A, launched
+23:42), then the old two landmarkers (`EYE_TRACKER_DUAL_MEDIAPIPE=1`, launched
+23:47). He recalibrated and started desktop control each time. The worker
+process environment was checked: the variable was absent for A and set for
+the dual run.
+
+CPU was sampled with `ps -o %cpu` once per second for 20 s per mode, read
+only, during desktop control (A 23:44:09–23:44:29, dual 23:48:44–23:49:04).
+Stats are the medians of the 5 s windows in `~/.eye-tracker/desktop-diagnostics.log`
+(A: 35 windows 23:43:54–23:46:45; dual: 16 windows to 23:50:05).
+
+| | A (one landmarker) | Dual (two landmarkers) |
+| --- | --- | --- |
+| Camera worker %CPU | **21** mean (20–22) | **41** mean (29–46, median 43) |
+| App UI %CPU | 25 | 14 |
+| Frame rate, median (min) | 30.1 (29.5) fps | 30.1 (29.9) fps |
+| Desktop update p95, median | 2.6 ms | 2.7 ms |
+| Cursor held, median | 11 % | 11.5 % |
+| Valid frames, min | 100 % | 100 % |
+| Gesture events logged | 30 | 9 |
+
+- The worker CPU halves with one landmarker, consistent with the offline
+  4.3 vs 7.9 ms per frame. The app UI CPU depends on what was on screen and
+  is not a comparison.
+- Fatih's report: A "gayet güzel geldi". In dual mode the cursor seemed to
+  move jerkily ("kasa kasa"); with one landmarker it did not.
+- **Not measured:** the 5 s stats show no difference. They are averages and
+  do not capture frame-to-frame timing irregularity. A plausible but unproven
+  cause is the two landmarkers competing for CPU in the same process, which
+  makes head-frame completion uneven. The order was fixed (A first) and
+  Fatih knew which mode ran, so expectation and order may have played a part.
+  A blinded run of both modes with `--perf-diagnostics` would settle it; it
+  was offered and not requested.
+- Each CPU sample is one 20 s window per mode at different moments of use.
+
+**Decision (Fatih):** continue with A, the shared landmarker. The dual path
+stays available through `EYE_TRACKER_DUAL_MEDIAPIPE=1`. PR #166 is still open
+and pending review. Task B (rigid-landmark head pose) is not started; its
+design and criteria were proposed, not approved.

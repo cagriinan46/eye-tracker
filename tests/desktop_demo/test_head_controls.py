@@ -114,10 +114,15 @@ def test_scroll_step_dead_zone_direction_and_limit() -> None:
 def test_wink_preferences_default_validate_and_migrate(tmp_path) -> None:
     assert preferences.DEFAULTS["wink_left"] == "left"
     assert preferences.DEFAULTS["wink_right"] == "right"
-    assert preferences.validated({"wink_right": "off"})["wink_right"] == "off"
+    off = preferences.validated({"wink_right": "off"})  # an older saved "off"
+    assert (off["wink_right"], off["wink_right_enabled"]) == ("right", False)
     assert preferences.DEFAULTS["smile"] == "left"
     assert preferences.validated({"wink_left": "double"})["wink_left"] == "double"
-    assert (preferences.DEFAULTS["mouth_open"], preferences.DEFAULTS["pucker"]) == ("scroll", "off")
+    assert (preferences.DEFAULTS["mouth_open"], preferences.DEFAULTS["pucker"]) == (
+        "scroll",
+        "recentre",
+    )
+    assert not preferences.DEFAULTS["pucker_enabled"]
     assert preferences.DEFAULTS["brows"] == "double"
     for key in preferences.GESTURE_KEYS:
         with pytest.raises(ValueError, match="yüz hareketi"):
@@ -126,6 +131,66 @@ def test_wink_preferences_default_validate_and_migrate(tmp_path) -> None:
     old.write_text('{"theme": "dark", "keyboard_size": "large"}')
     loaded = preferences.load(old)
     assert (loaded["theme"], loaded["wink_left"], loaded["wink_right"]) == ("dark", "left", "right")
+
+
+def test_saved_actions_from_before_the_switches_keep_their_meaning(tmp_path) -> None:
+    old = tmp_path / "prefs.json"
+    old.write_text('{"pucker": "recentre", "smile": "off", "brows": "left"}')
+    loaded = preferences.load(old)
+    # A chosen pucker action was on; "off" becomes a switched-off gesture.
+    assert (loaded["pucker"], loaded["pucker_enabled"]) == ("recentre", True)
+    assert (loaded["smile"], loaded["smile_enabled"]) == ("left", False)
+    assert (loaded["brows"], loaded["brows_enabled"]) == ("left", True)
+    assert loaded["wink_left_enabled"] and not preferences.load(tmp_path / "x")["pucker_enabled"]
+    with pytest.raises(ValueError, match="açık veya kapalı"):
+        preferences.validated({"smile_enabled": "no"})
+
+
+def test_switched_off_gestures_are_not_detected() -> None:
+    gestures = EyeGestures()
+    gestures.enabled = {"wink_left"}
+    assert run(gestures, frames(RIGHT, 14)) == []
+    assert run(gestures, frames(LEFT, 22), start=5.0) == ["wink_left"]
+    smile = [(*OPEN, 0.9)] * 30
+    assert run(gestures, smile, start=10.0) == [] and not gestures.smiling
+    pucker = [(*OPEN, 0.0, 0.0, 1.0)] * 60  # 2 s held pucker
+    assert run(gestures, pucker, start=15.0) == [] and gestures.active == set()
+    gestures.enabled = None  # everything on again
+    assert run(EyeGestures(), pucker) == ["pucker"]
+    assert run(gestures, frames(RIGHT, 14), start=20.0) == ["wink_right"]
+
+
+def test_a_switched_off_gesture_is_not_acted_on_or_announced() -> None:
+    desktop_module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    desktop = desktop_module.MacOSDesktop.__new__(desktop_module.MacOSDesktop)
+    clicks, hints, stops = [], [], []
+    actions = {"wink_right": "left", "pucker": "off", "smile": "off"}
+    desktop.api = SimpleNamespace(wink_actions=lambda: actions, scroll_stop=lambda: "pucker")
+    desktop.toolbar = SimpleNamespace(
+        head_scroll=None,
+        head_scroll_pending=False,
+        paused=False,
+        stop_head_scroll=lambda: stops.append(1),
+        click=lambda side, point, count=1: clicks.append((side, count)),
+        show_hint=hints.append,
+    )
+    desktop.wink_point = desktop.smile_point = None
+    desktop.hold_release = 0.0
+    desktop.mouse_location = lambda: (10.0, 20.0)
+    seen = []
+    events = iter([["pucker"], ["pucker"]])
+
+    def feed(samples):
+        seen.append(set(desktop.gestures.enabled))
+        return next(events)
+
+    desktop.gestures = SimpleNamespace(pending=False, smiling=False, active=set(), feed=feed)
+    desktop.eye_gestures([])
+    assert seen[-1] == {"wink_right"}  # the detector is told only the switched-on ones
+    assert clicks == [] and hints == []  # no "Dudak büzme → kapalı"
+    desktop.toolbar.head_scroll = 500.0  # scrolling: the stop gesture is detected anyway
+    desktop.eye_gestures([])
+    assert seen[-1] == {"wink_right", "pucker"} and stops == [1]
 
 
 def test_runtime_wink_actions_follow_saved_preferences(tmp_path) -> None:
@@ -139,8 +204,10 @@ def test_runtime_wink_actions_follow_saved_preferences(tmp_path) -> None:
         "brows": "double",
     }
     assert api.wink_actions() == defaults
-    assert api.command("preferences", {"wink_right": "left", "wink_left": "off"})["ok"]
+    assert api.command("preferences", {"wink_right": "left", "wink_left_enabled": False})["ok"]
     assert api.wink_actions() == defaults | {"wink_right": "left", "wink_left": "off"}
+    assert api.command("preferences", {"wink_left_enabled": True, "pucker_enabled": True})["ok"]
+    assert api.wink_actions() == defaults | {"wink_right": "left", "pucker": "recentre"}
     assert api.command("preferences", {"wink_left": "middle"})["ok"] is False
     api.close()
 

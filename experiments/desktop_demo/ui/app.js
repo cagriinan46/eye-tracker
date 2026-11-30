@@ -57,10 +57,11 @@ function appearance(p){
   $('browserToggle').setAttribute('aria-checked',String(p.browser_fields!==false));
   document.documentElement.dataset.kbSize=p.keyboard_size||'medium';
   for(const el of document.querySelectorAll('[data-kb-size]'))el.setAttribute('aria-pressed',String(el.dataset.kbSize===(p.keyboard_size||'medium')));
-  for(const el of document.querySelectorAll('[data-gesture]'))el.value=p[el.dataset.gesture]||gestureDefaults[el.dataset.gesture];
+  for(const el of document.querySelectorAll('[data-gesture]')){el.value=p[el.dataset.gesture]||gestureDefaults[el.dataset.gesture];el.disabled=!gestureOn(p,el.dataset.gesture);}
+  for(const el of document.querySelectorAll('[data-gesture-enabled]'))el.setAttribute('aria-checked',String(gestureOn(p,el.dataset.gestureEnabled)));
   for(const el of document.querySelectorAll('[data-scroll-stop-select]'))el.value=p.scroll_stop||'long_blink';
   for(const el of document.querySelectorAll('[data-sensitivity]'))el.setAttribute('aria-pressed',String(el.dataset.sensitivity===(p.wink_sensitivity||'medium')));
-  for(const el of document.querySelectorAll('[data-time]')){const v=p[el.dataset.time]??gestureTimes[el.dataset.time][2];el.querySelector('output').textContent=(v/1000).toFixed(2).replace('.',',')+' sn';const [lo,hi]=gestureTimes[el.dataset.time];el.querySelector('[data-dir="-1"]').disabled=v<=lo;el.querySelector('[data-dir="1"]').disabled=v>=hi;}
+  for(const el of document.querySelectorAll('[data-time]')){const v=p[el.dataset.time]??gestureTimes[el.dataset.time][2];el.querySelector('output').textContent=(v/1000).toFixed(2).replace('.',',')+' sn';const [lo,hi]=gestureTimes[el.dataset.time],g=timeGesture(el.dataset.time),off=g!==null&&!gestureOn(p,g);el.querySelector('[data-dir="-1"]').disabled=off||v<=lo;el.querySelector('[data-dir="1"]').disabled=off||v>=hi;el.closest('.time-row').classList.toggle('gesture-off',off);}
 }
 async function saveAppearance(p){
   if(userBusy)return;
@@ -198,7 +199,11 @@ const kbNames={backspace:'Sil',page:'Sayfa değiştir',shift:'Büyük harf',spac
 const kbEls={};let kbSent=null,kbSending=false,kbDictationError=null;
 // Issue #160: per-user gesture times [min, max, default] in ms (preferences.GESTURE_TIMES).
 const gestureTimes={wink_right_min_ms:[100,800,250],wink_left_min_ms:[200,1000,550],wink_max_ms:[500,2000,1000],long_blink_ms:[500,3000,1000],smile_hold_ms:[200,1500,400],mouth_open_hold_ms:[200,2000,500],pucker_hold_ms:[300,2000,800],brows_hold_ms:[200,1500,400]};
-const gestureDefaults={wink_right:'right',wink_left:'left',smile:'left',mouth_open:'scroll',pucker:'off',brows:'double'};
+const gestureDefaults={wink_right:'right',wink_left:'left',smile:'left',mouth_open:'scroll',pucker:'recentre',brows:'double'};
+const gestureEnabledDefaults={pucker:false};
+const gestureOn=(p,g)=>p?.[g+'_enabled']??gestureEnabledDefaults[g]??true;
+// The detection time that belongs to one gesture, e.g. pucker_hold_ms -> pucker.
+const timeGesture=key=>{const g=key.replace(/_(min|hold)_ms$/,'');return g in gestureDefaults?g:null;};
 for(const row of kbLayout)for(const [id,span,start] of row){
   const el=document.createElement('button');el.className='kb-key'+(id.startsWith('sug')?' kb-sug':/^r\d/.test(id)?'':' kb-ctl');
   el.dataset.key=id;el.style.gridColumn=(start?start+' / ':'')+'span '+span;
@@ -275,6 +280,7 @@ $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.fa
 $('browserToggle').onclick=()=>saveAppearance({browser_fields:state?.preferences?.browser_fields===false});
 for(const el of document.querySelectorAll('[data-kb-size]'))el.onclick=()=>saveAppearance({keyboard_size:el.dataset.kbSize});
 for(const el of document.querySelectorAll('[data-gesture]'))el.onchange=()=>saveAppearance({[el.dataset.gesture]:el.value});
+for(const el of document.querySelectorAll('[data-gesture-enabled]'))el.onclick=()=>{const g=el.dataset.gestureEnabled;saveAppearance({[g+'_enabled']:!gestureOn(state?.preferences,g)});};
 for(const el of document.querySelectorAll('[data-scroll-stop-select]'))el.onchange=()=>saveAppearance({scroll_stop:el.value});
 for(const el of document.querySelectorAll('[data-sensitivity]'))el.onclick=()=>saveAppearance({wink_sensitivity:el.dataset.sensitivity});
 for(const el of document.querySelectorAll('[data-time]'))for(const b of el.querySelectorAll('button'))b.onclick=()=>{const key=el.dataset.time,[lo,hi,def]=gestureTimes[key],v=state?.preferences?.[key]??def;saveAppearance({[key]:Math.min(hi,Math.max(lo,v+50*Number(b.dataset.dir)))});};

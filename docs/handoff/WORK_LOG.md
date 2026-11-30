@@ -1853,3 +1853,50 @@ blink phases, and 10% while talking (pucker).
 
 **Checks:** pytest 1035 passed, 16 failed (the 16 are the SVR tests that
 need scikit-learn); ruff and format pass. **No live run yet.**
+
+## 2026-11-30 23:06 +03:00 — Issue #160: per-gesture switches; a switched-off gesture is not detected
+
+**Report (Fatih):** turning a face gesture off in Settings did not really turn
+it off. With pucker set to "Kapalı" the screen still showed "Dudak büzme →
+kapalı". He asked that a switched-off gesture not be detected at all, and that
+every gesture have its own switch. Task approved by Fatih in this session,
+stacked on `fix/160-desktop-stutter` (PR #164) because both change
+`eye_gestures.py`.
+
+**Cause (from the code):** "Kapalı" was only an action. The detector ran all
+six gestures. A switched-off one still emitted events, so `perform()` showed
+the "→ kapalı" hint. Its event also used up the 0.35 s refractory time, which
+could swallow a real gesture right after it. The cursor hold already ignored
+switched-off gestures.
+
+**Changes (branch `fix/160-gesture-switches`):**
+- Preferences: `wink_right_enabled` … `brows_enabled`. Pucker is off by
+  default, with Kafa ortala kept as its action. "off" is no longer an action.
+  Older saved files keep their meaning: "off" loads as switched off, and any
+  other saved action as switched on.
+- `wink_actions()` reports a switched-off gesture as "off". The desktop loop
+  passes the switched-on set to the detector (`EyeGestures.enabled`) and never
+  acts on or announces an "off" event.
+- Detector: a switched-off wink, smile or held gesture emits nothing, never
+  enters `active`, and its hold timer is cleared. `enabled = None` (default)
+  still detects everything, so replays are unchanged.
+- The "Kaydırmayı durdur" gesture is detected while a head scroll runs even if
+  switched off, so a scroll can always be stopped (Fatih's choice).
+- Settings: a switch in each "Yüz hareketleri" row. When a gesture is off its
+  action menu and its own hold-time stepper are greyed out.
+- **Deviation from the proposal:** the proposal said a switched-off gesture
+  would also stop vetoing winks. The wink veto (mouth ≥ 0.3, pucker ≥ 0.5,
+  brows ≥ 0.6 during a closure) was kept. It guards winks against talking and
+  expressions rather than detecting those gestures, and dropping it would
+  risk false clicks. Reported to Fatih; easy to remove if he prefers.
+
+**Checks** (with `~/.virtualenvs/eye-tracker-gazefollower-20261019`, the only
+local Python found with AppKit; the repo `.venv` points at a removed Homebrew
+Python 3.12, and `.venv-fatih` has a NumPy missing `_multiarray_umath`):
+- pytest: 1038 passed, 16 failed. The 16 are the SVR tests that need
+  scikit-learn. `tests/desktop_demo`: 196 passed, 0 skipped.
+- ruff check and ruff format --check pass. `git diff --check` is clean.
+- **No live run.** The Settings page was not rendered.
+
+
+Published as [PR #165](https://github.com/cagriinan46/eye-tracker/pull/165) (OPEN, UNMERGED; base `fix/160-desktop-stutter`), commit `91b689a`.

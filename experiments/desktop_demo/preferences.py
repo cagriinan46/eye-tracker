@@ -14,8 +14,15 @@ DEFAULTS = {
     "wink_right": "right",
     "smile": "left",
     "mouth_open": "scroll",
-    "pucker": "off",
+    "pucker": "recentre",
     "brows": "double",
+    # Issue #160: a switched-off gesture is not detected at all (its action is kept).
+    "wink_right_enabled": True,
+    "wink_left_enabled": True,
+    "smile_enabled": True,
+    "mouth_open_enabled": True,
+    "pucker_enabled": False,
+    "brows_enabled": True,
     "scroll_stop": "long_blink",
     "calibration_check": False,
     "magnet": True,
@@ -33,7 +40,8 @@ DEFAULTS = {
 }
 # What a face gesture does (Issue #160).
 GESTURE_KEYS = ("wink_right", "wink_left", "smile", "mouth_open", "pucker", "brows")
-ACTIONS = ("left", "right", "double", "scroll", "keyboard", "menu", "recentre", "off")
+ACTIONS = ("left", "right", "double", "scroll", "keyboard", "menu", "recentre")
+ENABLED_KEYS = tuple(f"{key}_enabled" for key in GESTURE_KEYS)
 # Per-user detection times (Issue #160): (minimum, maximum) in ms, 50 ms steps.
 GESTURE_TIMES = {
     "wink_right_min_ms": (100, 800),
@@ -54,6 +62,14 @@ DEFAULT_PATH = Path.home() / ".eye-tracker" / "desktop-preferences.json"
 def validated(values):
     if not isinstance(values, dict) or set(values) - DEFAULTS.keys():
         raise ValueError("Geçersiz görünüm ayarı.")
+    values = dict(values)
+    for key in GESTURE_KEYS:
+        # Before the per-gesture switches an action of "off" meant switched off, and
+        # every other saved action meant switched on.
+        if key in values and f"{key}_enabled" not in values:
+            values[f"{key}_enabled"] = values[key] != "off"
+        if values.get(key) == "off":
+            values[key], values[f"{key}_enabled"] = DEFAULTS[key], False
     result = DEFAULTS | values
     if result["theme"] not in ("lavender", "sunflower", "sage", "dark"):
         raise ValueError("Geçersiz renk teması.")
@@ -65,7 +81,7 @@ def validated(values):
         raise ValueError("Geçersiz klavye boyutu.")
     if any(result[key] not in ACTIONS for key in GESTURE_KEYS):
         raise ValueError("Geçersiz yüz hareketi eylemi.")
-    for key in ("calibration_check", "magnet", "face_hold", "browser_fields"):
+    for key in ("calibration_check", "magnet", "face_hold", "browser_fields", *ENABLED_KEYS):
         if type(result[key]) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
     if result["scroll_stop"] not in SCROLL_STOPS:

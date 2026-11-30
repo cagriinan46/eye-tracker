@@ -2038,7 +2038,7 @@ not rendered.
 
 Published as [PR #167](https://github.com/cagriinan46/eye-tracker/pull/167) (OPEN, UNMERGED; base `perf/160-single-mediapipe`), commit `84a56f8`.
 
-## 2026-12-01 00:20 +03:00 — correction: #165 and #166 merged into stacked branches, not main; carried by #167
+## 2026-12-01 00:09 +03:00 — correction: #165 and #166 merged into stacked branches, not main; carried by #167
 
 Verified on GitHub:
 - [PR #164](https://github.com/cagriinan46/eye-tracker/pull/164) **MERGED**

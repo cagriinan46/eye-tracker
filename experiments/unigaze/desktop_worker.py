@@ -103,12 +103,14 @@ class Engine:
             from .preview import jpeg_url
 
             self.stream = LatestCamera(self.cap, lambda frame: jpeg_url(cv2, frame[:, ::-1]))
-            self.blinks = BlinkStream(self.stream, cv2)
+            self.blinks = BlinkStream(self.stream, cv2, external=self.shares_face_landmarker)
         except BaseException:
             self.close()
             raise
 
     minimum_eye_open = 0.10
+    # True when the engine's own Face Landmarker also yields the gesture blendshapes.
+    shares_face_landmarker = False
     model_description = "UniGaze B16 joint + standardized Ridge alpha0.1"
     model_limitations = ("MGaze supplies face matching and eligibility.",)
 
@@ -281,6 +283,9 @@ class HeadEngine(Engine):
     )
 
     def __init__(self, camera_index):
+        # One Face Landmarker per frame gives both the head pose and the gesture
+        # scores. EYE_TRACKER_DUAL_MEDIAPIPE=1 restores the separate gesture one.
+        self.shares_face_landmarker = os.environ.get("EYE_TRACKER_DUAL_MEDIAPIPE") != "1"
         super().__init__(camera_index)
         from experiments.head_pointer.desktop import FILTER, HeadFilter, RecentredMapping
 
@@ -289,6 +294,7 @@ class HeadEngine(Engine):
         self.metadata.update(
             filter=f"One Euro min_cutoff {FILTER.min_cutoff} Hz, beta {FILTER.beta} (Issue #158)",
             filter_source_sha256=None,
+            face_landmarker="shared" if self.shares_face_landmarker else "dual",
         )
         self.metadata["limitations"] = [
             line for line in self.metadata["limitations"] if "Lateral head" not in line
@@ -298,12 +304,14 @@ class HeadEngine(Engine):
         from experiments.head_pointer.desktop import HeadLandmarks
         from experiments.unigaze.settings import head_face_model
 
-        return HeadLandmarks(head_face_model())
+        return HeadLandmarks(head_face_model(), blendshapes=self.shares_face_landmarker)
 
     def observe(self, frame, captured_ns):
         from experiments.head_pointer.desktop import eye_opening
 
         features, eyes, reason = self.pair.observe(frame, captured_ns)
+        if self.shares_face_landmarker and self.pair.last_blendshapes is not None:
+            self.blinks.push(*self.pair.last_blendshapes)
         ratios = eye_opening(eyes) if eyes is not None else None
         closure = self.eye_closure.update(ratios) if ratios is not None else None
         # EyeClosure reports None when only one eye looks closed, which also happens

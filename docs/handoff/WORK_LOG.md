@@ -1900,3 +1900,55 @@ Python 3.12, and `.venv-fatih` has a NumPy missing `_multiarray_umath`):
 
 
 Published as [PR #165](https://github.com/cagriinan46/eye-tracker/pull/165) (OPEN, UNMERGED; base `fix/160-desktop-stutter`), commit `91b689a`.
+
+## 2026-11-30 23:37 +03:00 — Issue #160: one Face Landmarker in head mode (task A)
+
+**Request (Fatih):** asked whether the stutter came from eye tracking. Answer from
+the code: head mode loads no gaze model; the stutter came from the cursor holds
+and the eye gate fixed in #164. But head mode runs two MediaPipe Face
+Landmarkers on every frame:
+- `HeadLandmarks`: 1 face, transformation matrix (head RAY).
+- `BlinkStream` thread: 2 faces, blendshapes (winks, smile, mouth, pucker, brows).
+
+Fatih approved merging them (task A) and a later rigid-landmark head-pose
+experiment (task B, not started). He asked to return to two landmarkers if
+one does not work well.
+
+**Offline comparison** (matplotlib's public-domain sample portrait
+`grace_hopper.jpg`, 640×480, 300 frames, same still image every frame; no
+participant data, no camera):
+
+| Setup | Median per frame | Head RAY vs current | Gesture scores vs current |
+| --- | --- | --- | --- |
+| Current: two landmarkers | 7.9 ms | — | — |
+| One landmarker, up to 2 faces | 4.3 ms | max diff 0.60 | identical |
+| One landmarker, 1 face | 3.5 ms | identical | max diff 0.21 |
+
+The RAY difference is a constant offset after the first frame. With up to two
+faces, MediaPipe re-detects every frame instead of tracking. Asked to choose,
+Fatih answered that only the controlling person's face should be used,
+"the one closer to the screen, or the one in the middle".
+
+**Change (branch `perf/160-single-mediapipe`, stacked on #165):**
+- `HeadLandmarks(blendshapes=True)` finds up to 2 faces and uses the largest
+  (closest) face for both the RAY signal and the gesture scores. The other
+  face is ignored rather than pausing gestures.
+- `BlinkStream(external=True)` starts no thread; the head engine pushes each
+  processed frame's blendshapes into it. Parsing is shared (`face_scores`).
+- `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers. Gaze
+  engines are unchanged. Session metadata records `face_landmarker`
+  (`shared`/`dual`).
+- Two copies of the portrait on one frame (near 300 px, far 200 or 240 px,
+  either side): the near face was chosen in all 4 layouts, and only its
+  blendshapes were passed on.
+
+**Checks** (`~/.virtualenvs/eye-tracker-gazefollower-20261019`): pytest 1044
+passed, 16 failed (the SVR tests that need scikit-learn); ruff check and
+format pass; `git diff --check` clean.
+
+**Not done / limitations:** no live camera run. The still image says nothing
+about live jitter of the re-detected RAY. Fatih should check head-cursor
+feel, gestures and `--perf-diagnostics`, and compare with
+`EYE_TRACKER_DUAL_MEDIAPIPE=1` if anything feels worse. Task B (rigid-point
+head pose) needs a new recording with landmarks and a preregistered criterion
+before it starts.

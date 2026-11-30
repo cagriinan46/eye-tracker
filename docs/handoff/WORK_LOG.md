@@ -2035,3 +2035,5 @@ are a Chromium-like estimate.
 passed, 16 failed (the SVR tests that need scikit-learn); ruff check and
 format pass; `git diff --check` clean. **No live run**; the Settings page was
 not rendered.
+
+Published as [PR #167](https://github.com/cagriinan46/eye-tracker/pull/167) (OPEN, UNMERGED; base `perf/160-single-mediapipe`), commit `84a56f8`.

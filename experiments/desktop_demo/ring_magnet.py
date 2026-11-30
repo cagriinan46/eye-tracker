@@ -1,12 +1,24 @@
 """Determine assisted pointer location from an unassisted ring."""
 
+# Issue #160: user-chosen strength -> (pull radius px, dwell s). "strong" is the
+# original behaviour; it pulled the Brave tab strip onto the address bar below it.
+STRENGTHS = {"weak": (15, 0.40), "medium": (30, 0.30), "strong": (45, 0.22)}
+
 
 class RingMagnet:
     def __init__(self, radius=45, separation=12, dwell=0.22):
         self.radius = radius
         self.separation = separation
         self.dwell = dwell
+        self.strength = None
         self.reset()
+
+    def configure(self, strength):
+        """Apply a strength from ``STRENGTHS``; a change drops any pending pull."""
+        if strength != self.strength:
+            self.radius, self.dwell = STRENGTHS[strength]
+            self.strength = strength
+            self.reset()
 
     def reset(self):
         self.key = self.started = self.last = self.locked = None

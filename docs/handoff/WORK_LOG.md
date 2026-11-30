@@ -1853,3 +1853,210 @@ blink phases, and 10% while talking (pucker).
 
 **Checks:** pytest 1035 passed, 16 failed (the 16 are the SVR tests that
 need scikit-learn); ruff and format pass. **No live run yet.**
+
+## 2026-11-30 23:06 +03:00 — Issue #160: per-gesture switches; a switched-off gesture is not detected
+
+**Report (Fatih):** turning a face gesture off in Settings did not really turn
+it off. With pucker set to "Kapalı" the screen still showed "Dudak büzme →
+kapalı". He asked that a switched-off gesture not be detected at all, and that
+every gesture have its own switch. Task approved by Fatih in this session,
+stacked on `fix/160-desktop-stutter` (PR #164) because both change
+`eye_gestures.py`.
+
+**Cause (from the code):** "Kapalı" was only an action. The detector ran all
+six gestures. A switched-off one still emitted events, so `perform()` showed
+the "→ kapalı" hint. Its event also used up the 0.35 s refractory time, which
+could swallow a real gesture right after it. The cursor hold already ignored
+switched-off gestures.
+
+**Changes (branch `fix/160-gesture-switches`):**
+- Preferences: `wink_right_enabled` … `brows_enabled`. Pucker is off by
+  default, with Kafa ortala kept as its action. "off" is no longer an action.
+  Older saved files keep their meaning: "off" loads as switched off, and any
+  other saved action as switched on.
+- `wink_actions()` reports a switched-off gesture as "off". The desktop loop
+  passes the switched-on set to the detector (`EyeGestures.enabled`) and never
+  acts on or announces an "off" event.
+- Detector: a switched-off wink, smile or held gesture emits nothing, never
+  enters `active`, and its hold timer is cleared. `enabled = None` (default)
+  still detects everything, so replays are unchanged.
+- The "Kaydırmayı durdur" gesture is detected while a head scroll runs even if
+  switched off, so a scroll can always be stopped (Fatih's choice).
+- Settings: a switch in each "Yüz hareketleri" row. When a gesture is off its
+  action menu and its own hold-time stepper are greyed out.
+- **Deviation from the proposal:** the proposal said a switched-off gesture
+  would also stop vetoing winks. The wink veto (mouth ≥ 0.3, pucker ≥ 0.5,
+  brows ≥ 0.6 during a closure) was kept. It guards winks against talking and
+  expressions rather than detecting those gestures, and dropping it would
+  risk false clicks. Reported to Fatih; easy to remove if he prefers.
+
+**Checks** (with `~/.virtualenvs/eye-tracker-gazefollower-20261019`, the only
+local Python found with AppKit; the repo `.venv` points at a removed Homebrew
+Python 3.12, and `.venv-fatih` has a NumPy missing `_multiarray_umath`):
+- pytest: 1038 passed, 16 failed. The 16 are the SVR tests that need
+  scikit-learn. `tests/desktop_demo`: 196 passed, 0 skipped.
+- ruff check and ruff format --check pass. `git diff --check` is clean.
+- **No live run.** The Settings page was not rendered.
+
+
+Published as [PR #165](https://github.com/cagriinan46/eye-tracker/pull/165) (OPEN, UNMERGED; base `fix/160-desktop-stutter`), commit `91b689a`.
+
+## 2026-11-30 23:37 +03:00 — Issue #160: one Face Landmarker in head mode (task A)
+
+**Request (Fatih):** asked whether the stutter came from eye tracking. Answer from
+the code: head mode loads no gaze model; the stutter came from the cursor holds
+and the eye gate fixed in #164. But head mode runs two MediaPipe Face
+Landmarkers on every frame:
+- `HeadLandmarks`: 1 face, transformation matrix (head RAY).
+- `BlinkStream` thread: 2 faces, blendshapes (winks, smile, mouth, pucker, brows).
+
+Fatih approved merging them (task A) and a later rigid-landmark head-pose
+experiment (task B, not started). He asked to return to two landmarkers if
+one does not work well.
+
+**Offline comparison** (matplotlib's public-domain sample portrait
+`grace_hopper.jpg`, 640×480, 300 frames, same still image every frame; no
+participant data, no camera):
+
+| Setup | Median per frame | Head RAY vs current | Gesture scores vs current |
+| --- | --- | --- | --- |
+| Current: two landmarkers | 7.9 ms | — | — |
+| One landmarker, up to 2 faces | 4.3 ms | max diff 0.60 | identical |
+| One landmarker, 1 face | 3.5 ms | identical | max diff 0.21 |
+
+The RAY difference is a constant offset after the first frame. With up to two
+faces, MediaPipe re-detects every frame instead of tracking. Asked to choose,
+Fatih answered that only the controlling person's face should be used,
+"the one closer to the screen, or the one in the middle".
+
+**Change (branch `perf/160-single-mediapipe`, stacked on #165):**
+- `HeadLandmarks(blendshapes=True)` finds up to 2 faces and uses the largest
+  (closest) face for both the RAY signal and the gesture scores. The other
+  face is ignored rather than pausing gestures.
+- `BlinkStream(external=True)` starts no thread; the head engine pushes each
+  processed frame's blendshapes into it. Parsing is shared (`face_scores`).
+- `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers. Gaze
+  engines are unchanged. Session metadata records `face_landmarker`
+  (`shared`/`dual`).
+- Two copies of the portrait on one frame (near 300 px, far 200 or 240 px,
+  either side): the near face was chosen in all 4 layouts, and only its
+  blendshapes were passed on.
+
+**Checks** (`~/.virtualenvs/eye-tracker-gazefollower-20261019`): pytest 1044
+passed, 16 failed (the SVR tests that need scikit-learn); ruff check and
+format pass; `git diff --check` clean.
+
+**Not done / limitations:** no live camera run. The still image says nothing
+about live jitter of the re-detected RAY. Fatih should check head-cursor
+feel, gestures and `--perf-diagnostics`, and compare with
+`EYE_TRACKER_DUAL_MEDIAPIPE=1` if anything feels worse. Task B (rigid-point
+head pose) needs a new recording with landmarks and a preregistered criterion
+before it starts.
+
+Published as [PR #166](https://github.com/cagriinan46/eye-tracker/pull/166) (OPEN, UNMERGED; base `fix/160-gesture-switches`), commit `b0bc214`.
+
+## 2026-11-30 23:53 +03:00 — Issue #160: live A-vs-dual check of the single Face Landmarker; Fatih keeps A
+
+Fatih ran head mode on his Mac from the repository checkout on
+`perf/160-single-mediapipe`. First the shared landmarker (A, launched
+23:42), then the old two landmarkers (`EYE_TRACKER_DUAL_MEDIAPIPE=1`, launched
+23:47). He recalibrated and started desktop control each time. The worker
+process environment was checked: the variable was absent for A and set for
+the dual run.
+
+CPU was sampled with `ps -o %cpu` once per second for 20 s per mode, read
+only, during desktop control (A 23:44:09–23:44:29, dual 23:48:44–23:49:04).
+Stats are the medians of the 5 s windows in `~/.eye-tracker/desktop-diagnostics.log`
+(A: 35 windows 23:43:54–23:46:45; dual: 16 windows to 23:50:05).
+
+| | A (one landmarker) | Dual (two landmarkers) |
+| --- | --- | --- |
+| Camera worker %CPU | **21** mean (20–22) | **41** mean (29–46, median 43) |
+| App UI %CPU | 25 | 14 |
+| Frame rate, median (min) | 30.1 (29.5) fps | 30.1 (29.9) fps |
+| Desktop update p95, median | 2.6 ms | 2.7 ms |
+| Cursor held, median | 11 % | 11.5 % |
+| Valid frames, min | 100 % | 100 % |
+| Gesture events logged | 30 | 9 |
+
+- The worker CPU halves with one landmarker, consistent with the offline
+  4.3 vs 7.9 ms per frame. The app UI CPU depends on what was on screen and
+  is not a comparison.
+- Fatih's report: A "gayet güzel geldi". In dual mode the cursor seemed to
+  move jerkily ("kasa kasa"); with one landmarker it did not.
+- **Not measured:** the 5 s stats show no difference. They are averages and
+  do not capture frame-to-frame timing irregularity. A plausible but unproven
+  cause is the two landmarkers competing for CPU in the same process, which
+  makes head-frame completion uneven. The order was fixed (A first) and
+  Fatih knew which mode ran, so expectation and order may have played a part.
+  A blinded run of both modes with `--perf-diagnostics` would settle it; it
+  was offered and not requested.
+- Each CPU sample is one 20 s window per mode at different moments of use.
+
+**Decision (Fatih):** continue with A, the shared landmarker. The dual path
+stays available through `EYE_TRACKER_DUAL_MEDIAPIPE=1`. PR #166 is still open
+and pending review. Task B (rigid-landmark head pose) is not started; its
+design and criteria were proposed, not approved.
+
+## 2026-12-01 00:00 +03:00 — Issue #160: user-adjustable desktop magnet strength
+
+**Report (Fatih):** the magnet pulls too strongly. In Brave it pulls the cursor
+onto the address bar, so the tabs above cannot be opened. He asked for the
+strength to be a user setting. Task approved by Fatih, with Orta as the
+default, before B (rigid-landmark head pose).
+
+**Cause (from the code, not observed in Brave):** `RingMagnet` pulls to a
+verified control's centre once that control's edge has stayed within 45 px
+for 0.22 s. Chromium tabs are probably not magnet targets (compare Issue
+#116), so on a tab the nearest target is the address bar just below. A
+read-only accessibility read of Brave's toolbar geometry was attempted and
+failed: the agent's process is not Accessibility-trusted. The distances below
+are a Chromium-like estimate.
+
+**Changes (branch `feature/160-magnet-strength`, stacked on #166):**
+- `magnet_strength` preference: `off` / `weak` (15 px, 0.40 s) / `medium`
+  (30 px, 0.30 s, default) / `strong` (45 px, 0.22 s, the original). It
+  replaces the `magnet` switch. A saved `false` loads as `off`, `true` as
+  `medium`.
+- `RingMagnet.configure(strength)` sets the radius and dwell. Changing the
+  level drops a pending pull.
+- The aim ring keeps a fixed 45 px radius (`RING_RADIUS`). The stats log
+  names the level (`magnet=`).
+- Settings: a four-way segmented control replaces the switch.
+- **Deviation from the proposal:** it said Zayıf and Orta would not pull in a
+  tab/address-bar layout. With tabs about 34 px tall and the bar a few pixels
+  below, a tab's centre is about 23 px from the bar. So Orta still pulls from
+  a tab's lower part, and only Zayıf never pulls from a tab. The tests encode
+  this and it was reported to Fatih.
+- Ruff caught an undefined `radius` in the ring setup before commit; it would
+  have crashed desktop-control start. That path has no unit test.
+
+**Checks** (`~/.virtualenvs/eye-tracker-gazefollower-20261019`): pytest 1052
+passed, 16 failed (the SVR tests that need scikit-learn); ruff check and
+format pass; `git diff --check` clean. **No live run**; the Settings page was
+not rendered.
+
+Published as [PR #167](https://github.com/cagriinan46/eye-tracker/pull/167) (OPEN, UNMERGED; base `perf/160-single-mediapipe`), commit `84a56f8`.
+
+## 2026-12-01 00:09 +03:00 — correction: #165 and #166 merged into stacked branches, not main; carried by #167
+
+Verified on GitHub:
+- [PR #164](https://github.com/cagriinan46/eye-tracker/pull/164) **MERGED**
+  into `main` at 2026-11-30T20:13:04Z as squash `65da7c6`.
+- [PR #165](https://github.com/cagriinan46/eye-tracker/pull/165) **MERGED**
+  at 20:13:20Z as `a6d229f`, but into `fix/160-desktop-stutter`, not `main`.
+- [PR #166](https://github.com/cagriinan46/eye-tracker/pull/166) **MERGED**
+  at 20:54:24Z as `8b800b9`, but into `fix/160-gesture-switches`, not `main`.
+
+They had not been retargeted to `main` first. `main` therefore has neither the
+per-gesture switches nor the shared Face Landmarker (`git grep` on
+`origin/main`: no `pucker_enabled`, no `EYE_TRACKER_DUAL_MEDIAPIPE`).
+Earlier entries recording them as pending review are now superseded by this.
+
+`main`'s tree equals `4539fb5` (`git diff origin/main 4539fb5` empty), which is
+an ancestor of `feature/160-magnet-strength`. A plain merge showed false
+conflicts because #164 was squashed. `main` was therefore merged into the
+branch with `-s ours` (`58b92c9`; tree unchanged; no conflicts against `main`
+afterwards). With Fatih's approval, PR #167 was retargeted to `main`; it now
+carries #165, #166 and the magnet strength. The merged stacked branches were
+not deleted.

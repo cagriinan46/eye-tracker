@@ -22,6 +22,21 @@ FILTER = BY_NAME["STEADY"]  # Issue #158 frozen-rule outcome
 NOMINAL_PIXELS = 1500.0  # One Euro constants are in pixels; normalized points are scaled
 
 
+def largest_face(faces, width, height) -> int:
+    """Index of the face whose landmarks span the largest image area.
+
+    The person controlling the computer sits closest to the camera, so their face
+    is the largest; a bystander further back never steers the cursor or clicks.
+    """
+
+    def area(face):
+        xs = [point.x * width for point in face]
+        ys = [point.y * height for point in face]
+        return (max(xs) - min(xs)) * (max(ys) - min(ys))
+
+    return max(range(len(faces)), key=lambda i: area(faces[i]))
+
+
 def eye_opening(eyes) -> list[float] | None:
     """Per-eye opening ratio (mean lid gap / width), as in the MPIIFaceGaze engine."""
     points = np.asarray(eyes, float)
@@ -37,7 +52,12 @@ def eye_opening(eyes) -> list[float] | None:
 class HeadLandmarks:
     """MediaPipe Face Landmarker (VIDEO mode) with the transformation matrix."""
 
-    def __init__(self, model_path: Path = DEFAULT_MODEL) -> None:
+    def __init__(self, model_path: Path = DEFAULT_MODEL, blendshapes: bool = False) -> None:
+        """``blendshapes``: also produce the face-gesture scores (one landmarker per frame).
+
+        Then up to two faces are found, and both the head signal and the gesture
+        scores come from the controlling (largest) face only.
+        """
         import cv2
         import mediapipe
 
@@ -48,15 +68,19 @@ class HeadLandmarks:
         options = vision.FaceLandmarkerOptions(
             base_options=mediapipe.tasks.BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,
-            num_faces=1,
+            num_faces=2 if blendshapes else 1,
             output_facial_transformation_matrixes=True,
+            output_face_blendshapes=blendshapes,
         )
         self.detector = vision.FaceLandmarker.create_from_options(options)
         self.last_ms = -1
+        self.blendshapes = blendshapes
+        self.last_blendshapes = None  # (captured_ns, face_blendshapes) of the last frame
         self.provenance = dict(
             signal="RAY (Issue #156)",
             mediapipe=mediapipe.__version__,
             face_model=str(Path(model_path).name),
+            blendshapes=blendshapes,
         )
 
     def observe(self, frame, captured_ns):
@@ -66,13 +90,19 @@ class HeadLandmarks:
         result = self.detector.detect_for_video(
             self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb), stamp
         )
+        if self.blendshapes:
+            self.last_blendshapes = (captured_ns, [])
         if not result.face_landmarks:
             return None, None, "no_face"
-        landmarks = result.face_landmarks[0]
         height, width = frame.shape[:2]
+        index = largest_face(result.face_landmarks, width, height)
+        shapes = result.face_blendshapes or []
+        if self.blendshapes and len(shapes) > index:
+            self.last_blendshapes = (captured_ns, [shapes[index]])
+        landmarks = result.face_landmarks[index]
         eyes = [[[landmarks[i].x * width, landmarks[i].y * height] for i in e] for e in EYE_INDICES]
         matrices = result.facial_transformation_matrixes or []
-        ray = ray_signal(matrices[0]) if len(matrices) else None
+        ray = ray_signal(matrices[index]) if len(matrices) > index else None
         if ray is None:
             return None, eyes, "invalid_head_pose"
         return [float(ray[0]), float(ray[1])], eyes, "valid"

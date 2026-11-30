@@ -496,12 +496,12 @@ are unmeasured. Windows is not supported.
   - **Kaş kaldırma**: `browInnerUp` ≥ 0.6 held 0.4 s. Recorded 0.94–0.96;
     it appeared in no other phase.
   - **Dudak büzme**: `mouthPucker` ≥ 0.7 held 0.8 s. Talking also reached
-    0.7+ for 0.73 s, so the default action is Kapalı.
+    0.7+ for 0.73 s, so it is switched off by default.
 
   Every gesture (winks, smile, mouth, pucker, brows) chooses one action in
   Settings → "Yüz hareketleri": Sol tık, Sağ tık, Çift tık, Kaydırmayı
-  başlat/durdur, Klavyeyi aç/kapat, Menüyü aç/kapat, Kafa ortala or Kapalı.
-  - Defaults: mouth → scroll, brows → double click, pucker → off.
+  başlat/durdur, Klavyeyi aç/kapat, Menüyü aç/kapat or Kafa ortala.
+  - Defaults: mouth → scroll, brows → double click, pucker → Kafa ortala.
   - Each gesture's hold time is a per-user setting.
   - While an enabled gesture is active, the cursor is held, because these
     expressions shift the head-pitch reading. An open mouth shifted it by up
@@ -510,6 +510,64 @@ are unmeasured. Windows is not supported.
     ends.
   - An eye closure during an open mouth, pucker or raised brows is not a wink.
     This removed the false wink recorded while opening the mouth.
+- **Per-gesture switches (Fatih's report, 2026-11-30):** with pucker set to
+  "Kapalı", the app still detected it and showed "Dudak büzme → kapalı".
+  "Kapalı" was only an action; the detector ran every gesture. Each gesture
+  now has its own switch in its "Yüz hareketleri" row (`<gesture>_enabled`),
+  and "Kapalı" is gone from the action list.
+  - A switched-off gesture is not detected: no event, no hint, no cursor
+    hold, no hold timer, and it does not use up the 0.35 s refractory time.
+    Its action and hold time stay saved and are greyed out.
+  - Exception: the "Kaydırmayı durdur" gesture is detected while a head
+    scroll runs even if switched off, so a scroll can always be ended.
+  - The wink veto still uses the mouth, pucker and brow scores when those
+    gestures are off. It guards winks against talking and expressions.
+  - Saved files from before keep their meaning: an action of "off" loads as
+    switched off, and any other saved action as switched on. Pucker is off
+    by default.
+- **One Face Landmarker in head mode (2026-11-30):** head mode used to run two
+  MediaPipe Face Landmarkers on every frame: one for the head pose (1 face) and
+  a separate thread for the gesture blendshapes (2 faces). Now the head
+  landmarker also outputs the blendshapes, and the second one is not started.
+  - Up to two faces are found. The head signal and the gesture scores both
+    come from the largest face, which is the person closest to the camera, as
+    Fatih asked. A bystander further back cannot move the cursor or click.
+    Before, a second face paused gestures, and the head landmarker tracked
+    whichever single face it found.
+  - Offline check on matplotlib's public sample portrait, 640×480, 300 frames:
+    median 4.3 ms per frame against 7.9 ms for the two landmarkers. Gesture
+    scores are identical to the separate landmarker. The head RAY signal
+    shifts by up to 0.60 (a constant offset on the still image), because with
+    two faces MediaPipe re-detects the face every frame instead of tracking
+    it. Calibration absorbs a constant offset; live jitter is untested.
+  - With two copies of that portrait on one frame, the near (larger) one was
+    chosen in all 4 layouts.
+  - `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers.
+    Gaze models are unchanged.
+- **Magnet strength (Fatih's report, 2026-12-01):** in Brave the desktop magnet
+  pulled the cursor from the tab strip onto the address bar, so tabs could not
+  be selected. The magnet pulls to a verified control's centre once the
+  control's edge has stayed within a radius for a dwell time. Chromium tabs
+  are probably not magnet targets, so the address bar just below won. This is
+  inferred from the code; the Brave geometry was not read, because the agent's
+  process has no Accessibility permission.
+  - Settings → "İmleç mıknatısı" is now Kapalı / Zayıf / Orta / Güçlü
+    (`magnet_strength`), replacing the on/off switch:
+
+    | Level | Pull radius | Dwell |
+    | --- | --- | --- |
+    | Güçlü (`strong`) | 45 px | 0.22 s |
+    | Orta (`medium`, default) | 30 px | 0.30 s |
+    | Zayıf (`weak`) | 15 px | 0.40 s |
+
+    Güçlü is the original setting.
+  - The aim ring keeps its 45 px radius at every level.
+  - A saved switch from before loads as Kapalı (off) or Orta (on).
+  - With a Chromium-like layout (tabs about 34 px tall, the address bar a few
+    pixels below), Zayıf never pulls from a tab. Orta does not pull from the
+    upper part of a tab but can still pull from its lower part; Güçlü pulls
+    from anywhere on it.
+  - The stats log line names the level (`magnet=`).
   - Replay on the second recording: winks 6 right and 7 left for 5
     requested each, with no wrong side and nothing while talking or
     blinking. Mouth 3/3, pucker 4, brows 8. Remaining false events: 3 winks

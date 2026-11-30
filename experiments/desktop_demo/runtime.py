@@ -147,8 +147,14 @@ class DesktopAPI:
         return self._preferences["scroll_stop"]
 
     def wink_actions(self):
-        """Issue #160: the action of each face gesture, keyed by detector event name."""
-        return {key: self._preferences[key] for key in preferences.GESTURE_KEYS}
+        """Issue #160: the action of each face gesture, keyed by detector event name.
+
+        A gesture switched off in Settings reads as ``"off"``; it is not detected.
+        """
+        return {
+            key: self._preferences[key] if self._preferences[f"{key}_enabled"] else "off"
+            for key in preferences.GESTURE_KEYS
+        }
 
     def desktop_failed(self, message):
         with self._lock:

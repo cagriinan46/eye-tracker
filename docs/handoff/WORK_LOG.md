@@ -2171,3 +2171,5 @@ confirmation before recording.
 
 **Not done:** no session recorded and no participant data opened. The branch
 is built on #168's branch and targets `main`: merge #167, then #168, then this.
+
+Published as [PR #170](https://github.com/cagriinan46/eye-tracker/pull/170) (OPEN, UNMERGED; base `main`, after #167 and #168), commit `69e673a`.

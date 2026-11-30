@@ -3,6 +3,7 @@
 import logging
 import threading
 import time
+from collections import deque
 from math import isfinite
 
 import AppKit as UI
@@ -31,6 +32,9 @@ HOLD_RELEASE_SECONDS = 0.3
 MAX_HOLD_SECONDS = 2.0
 # The aim ring keeps its size; the magnet's pull radius is a separate user setting.
 RING_RADIUS = 45
+# Issue #160: a wink turns the head reading 0.1-0.2 s before the closure is seen
+# (Fatih's recordings), so a wink clicks where the cursor was this long before.
+WINK_REWIND_SECONDS = 0.2
 GESTURE_LABELS = {
     "wink_right": "Sağ göz kırpma",
     "wink_left": "Sol göz kırpma",
@@ -125,6 +129,7 @@ class MacOSDesktop:
         self.recentre_key = HoldKey()
         self.gestures = EyeGestures()
         self.wink_point = self.smile_point = None
+        self.cursor_trail = deque(maxlen=60)  # (time, shown cursor) for wink rewind
         self.web_accessibility = WebAccessibility()
         self.stats = DesktopStats()
         self.magnet = RingMagnet()
@@ -187,6 +192,7 @@ class MacOSDesktop:
         )
         self.gestures.reset()
         self.wink_point = None
+        self.cursor_trail.clear()
         self.feed = PreviewFeed(MacOSAccessibility())
         self.dock_stop = threading.Event()
         self.dock_values = []
@@ -234,6 +240,8 @@ class MacOSDesktop:
 
     def display(self, now, aim, assisted):
         cursor = self.cursor.update(now, assisted)
+        if cursor is not None:
+            self.cursor_trail.append((now, cursor))
         if cursor != self.last_cursor:
             if Quartz.CGWarpMouseCursorPosition(cursor) != 0:
                 raise RuntimeError("macOS imleci hareket ettiremedi.")
@@ -275,7 +283,7 @@ class MacOSDesktop:
         self.gestures.enabled = enabled
         events = self.gestures.feed(eye_samples)
         if self.gestures.pending and self.wink_point is None:
-            self.wink_point = self.mouse_location()
+            self.wink_point = self.rewound_point(time.monotonic())
         # Smiles, an open mouth, a pucker or raised brows reshape the face mesh and
         # read as head tilts (up to 11 degrees for an open mouth in Fatih's
         # recordings), so the cursor is held while an enabled one is in progress.
@@ -325,6 +333,16 @@ class MacOSDesktop:
             self.wink_point = None
         if events and not holding:
             self.smile_point = None
+
+    def rewound_point(self, now):
+        """The shown cursor ``WINK_REWIND_SECONDS`` ago, or the current one."""
+        before = now - WINK_REWIND_SECONDS
+        point = None
+        for stamp, shown in getattr(self, "cursor_trail", ()):
+            if stamp > before:
+                break
+            point = shown
+        return point if point is not None else self.mouse_location()
 
     def api_pref(self, key, default):
         values = getattr(self.api, "_preferences", None)

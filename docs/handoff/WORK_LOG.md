@@ -2060,3 +2060,85 @@ branch with `-s ours` (`58b92c9`; tree unchanged; no conflicts against `main`
 afterwards). With Fatih's approval, PR #167 was retargeted to `main`; it now
 carries #165, #166 and the magnet strength. The merged stacked branches were
 not deleted.
+
+## 2026-12-01 00:14 +03:00 — Issue #160: hold the cursor during a wink and rewind the wink click
+
+**Report (Fatih):** with magnet strength in place, things are "biraz daha iyi".
+But when he tries to wink his right eye, the cursor moves. He approved a quick
+fix first, then experiment B (rigid-landmark head pose, design still to be
+approved).
+
+**Measurement** (replay of `.venv/face-gestures-fatih-1.json` and `-2.json`
+through `EyeGestures`, aggregates only; recording 1 has pitch only; angles are
+the ANGLES signal, not RAY):
+- Peak head-angle shift during a detected wink, from a median baseline
+  0.4–0.0 s before the closure:
+
+  | Wink | Yaw | Pitch | Events |
+  | --- | --- | --- | --- |
+  | Right | 0.9° | 1.5° (max 2.7°) | 7 yaw / 14 pitch |
+  | Left | 1.8° | 2.3° (max 4.8°) | 9 / 18 |
+
+- Profile against a baseline 0.6–0.3 s before the closure:
+
+  | Time from closure start | Yaw | Pitch |
+  | --- | --- | --- |
+  | −0.3 s | 0.2° | 0.3° |
+  | −0.1 s | 0.4° | 0.6° |
+  | 0 | 0.6° | 0.6° |
+  | +0.2 s | 0.8° | 1.3° |
+
+  About half of the shift happens before the closure reaches the 0.45 start
+  level.
+- A hold-only fix therefore freezes an already displaced cursor; the click
+  point also needs to move back.
+
+**Threshold sweep:** right lean 0.07–0.15, left −0.12/−0.15, after 1/3/5
+samples. Hold share in wink phases versus other phases: from 31.8 % / 6.5 %
+down to 16.4 % / 2.3 %. Chosen: right = wink sensitivity threshold (0.07 at
+Orta), left −0.12 (just beyond the natural-blink lean of −0.11), after 3
+samples.
+
+| Phase | Hold share |
+| --- | --- |
+| Right winks | 28 % |
+| Left winks | 32 % |
+| Natural blinks | 0 % |
+| Neutral | 2 % |
+| Talking | 2 % |
+| Head movement | 8 % |
+| Smile | 1 % |
+| Mouth open | 8 % |
+| Mouth sideways | 27 % |
+
+These rules come from the same two recordings they are evaluated on, so they
+are not independent evidence.
+
+**Changes (branch `fix/160-wink-hold`, based on PR #167's branch):**
+- `EyeGestures.active` gains `wink_right`/`wink_left` while a closure leans
+  that way. The desktop's existing expression hold then applies: the face_hold
+  switch, the 2 s cap and the 0.3 s release. A switched-off wink never holds.
+- `MacOSDesktop.cursor_trail` keeps the shown cursor positions. The wink click
+  point (`wink_point`) is the shown cursor 0.2 s before the closure was
+  detected (`WINK_REWIND_SECONDS`); the posted click moves the cursor there.
+  False holds only pause the cursor and never move it back.
+
+**Checks:** pytest 1055 passed, 16 failed (the SVR tests that need
+scikit-learn); ruff check and format pass; `git diff --check` clean. **No live
+run.**
+
+Published as [PR #168](https://github.com/cagriinan46/eye-tracker/pull/168) (OPEN, UNMERGED; base `main`, after #167), commit `b48b59b`.
+
+## 2026-12-01 00:35 +03:00 — correction: PR #167 merged into main
+
+Verified: [PR #167](https://github.com/cagriinan46/eye-tracker/pull/167) is
+**MERGED** into `main` at 2026-11-30T21:17:45Z as squash `612a532`. This time
+it went to `main`. It brings the per-gesture switches (#165), the single Face
+Landmarker (#166) and the magnet strength. `git diff origin/main
+origin/feature/160-magnet-strength` is empty.
+
+The squash made #168 and #170 show false conflicts. `main` was merged into
+`fix/160-wink-hold` with `-s ours`, which leaves the tree unchanged (that
+branch already contained #167). That branch was then merged into
+`experiment/169-rigid-head-pose`. Neither branch shows conflicts against
+`main` any more. Merged feature branches were not deleted.

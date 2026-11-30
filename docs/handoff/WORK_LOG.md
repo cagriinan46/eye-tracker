@@ -2173,3 +2173,17 @@ confirmation before recording.
 is built on #168's branch and targets `main`: merge #167, then #168, then this.
 
 Published as [PR #170](https://github.com/cagriinan46/eye-tracker/pull/170) (OPEN, UNMERGED; base `main`, after #167 and #168), commit `69e673a`.
+
+## 2026-12-01 00:35 +03:00 — correction: PR #167 merged into main
+
+Verified: [PR #167](https://github.com/cagriinan46/eye-tracker/pull/167) is
+**MERGED** into `main` at 2026-11-30T21:17:45Z as squash `612a532`. This time
+it went to `main`. It brings the per-gesture switches (#165), the single Face
+Landmarker (#166) and the magnet strength. `git diff origin/main
+origin/feature/160-magnet-strength` is empty.
+
+The squash made #168 and #170 show false conflicts. `main` was merged into
+`fix/160-wink-hold` with `-s ours`, which leaves the tree unchanged (that
+branch already contained #167). That branch was then merged into
+`experiment/169-rigid-head-pose`. Neither branch shows conflicts against
+`main` any more. Merged feature branches were not deleted.

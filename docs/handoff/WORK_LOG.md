@@ -2128,3 +2128,46 @@ scikit-learn); ruff check and format pass; `git diff --check` clean. **No live
 run.**
 
 Published as [PR #168](https://github.com/cagriinan46/eye-tracker/pull/168) (OPEN, UNMERGED; base `main`, after #167), commit `b48b59b`.
+
+## 2026-12-01 00:26 +03:00 — Issue #169: rigid-landmark head pose experiment prepared (no data)
+
+**Trigger (Fatih):** with #168 he still saw the cursor move when winking, and
+winking while pointing at the top left moved it toward the bottom right. He
+asked to try B. Issue
+[#169](https://github.com/cagriinan46/eye-tracker/issues/169) was created.
+
+**Design changes from the earlier proposal**, all made before any data:
+- Expressions are recorded at five head poses, not only the centre, because of
+  his corner observation.
+- Winks are included.
+- The rule needs two sessions.
+- Pucker is left out; it is off by default.
+
+**Added (`experiments/rigid_head_pose/`):**
+- `protocol.py` (frozen): the poses, the segments, the 14 rigid landmark
+  indices and the blendshapes.
+- `record.py`: a guided full-screen recording. It saves landmarks, the matrix
+  and blendshapes to a local `.npz`, with no images. It refuses to overwrite.
+- `analysis.py`: MP, RIGID (Kabsch) and NOSE are each mapped to px by an
+  affine fit on the five neutral medians. It computes the event shift (baseline
+  0.6–0.2 s before onset), the neutral jitter, the valid share and a
+  per-session and overall verdict.
+- `README.md`: the preregistration and run instructions.
+
+**Privacy:** this recorder, unlike the earlier face-gesture recorder, saves
+face landmarks. Files stay in the ignored `.venv/`. They are never committed or
+sent, and only aggregates are reported. This is called out for Fatih's
+confirmation before recording.
+
+**Checks:**
+- Synthetic recordings give PASS with only flexible landmarks moving and a 3°
+  MP pitch bias (MP 105 px, RIGID 9 px). They give FAIL when half of the rigid
+  set moves.
+- Kabsch recovers a known rotation.
+- Real MediaPipe output on matplotlib's sample portrait works: an 8° image
+  rotation reads as an 8.7° rigid roll, with yaw and pitch under 0.3°.
+- pytest 1063 passed, 16 failed (the SVR tests that need scikit-learn); ruff
+  check and format pass.
+
+**Not done:** no session recorded and no participant data opened. The branch
+is built on #168's branch and targets `main`: merge #167, then #168, then this.

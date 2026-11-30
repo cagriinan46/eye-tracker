@@ -568,6 +568,40 @@ are unmeasured. Windows is not supported.
     upper part of a tab but can still pull from its lower part; Güçlü pulls
     from anywhere on it.
   - The stats log line names the level (`magnet=`).
+- **Wink hold and click rewind (Fatih's report, 2026-12-01):** the cursor moved
+  while he winked his right eye. A wink also reads as a head turn. Replaying
+  both face-gesture recordings (ANGLES; recording 1 has pitch only):
+  - Peak head-angle shift during a wink, median: right wink yaw 0.9°,
+    pitch 1.5°; left wink yaw 1.8°, pitch 2.3°. The largest was 4.8°.
+  - The shift starts 0.1–0.2 s before the closure reaches the 0.45 start
+    level. At that level it is already about 0.6°, about half of the total.
+
+  Two changes follow:
+  - While a closure leans to one side for 3 samples (about 0.1 s), the
+    cursor is held, like other expressions. Right: mean asymmetry ≥ the wink
+    sensitivity threshold (0.07 at Orta). Left: ≤ −0.12, beyond this user's
+    natural blinks. A switched-off wink never holds. "İfade sürerken imleci
+    tut" and the 2 s cap still apply.
+  - A wink clicks where the shown cursor was 0.2 s before the closure began,
+    not at its start. The click moves the cursor there.
+
+  Hold share per recorded phase:
+
+  | Phase | Hold share |
+  | --- | --- |
+  | Right winks | 28 % |
+  | Left winks | 32 % |
+  | Natural blinks | 0 % |
+  | Neutral | 2 % |
+  | Talking | 2 % |
+  | Head movement | 8 % |
+  | Smile | 1 % |
+  | Mouth open | 8 % |
+  | Mouth sideways | 27 % |
+
+  In head movement, mouth open and mouth sideways the cursor is briefly held
+  with no wink. The 0.2 s rewind is chosen from the recordings, not measured
+  live.
   - Replay on the second recording: winks 6 right and 7 left for 5
     requested each, with no wrong side and nothing while talking or
     blinking. Mouth 3/3, pucker 4, brows 8. Remaining false events: 3 winks

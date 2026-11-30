@@ -31,6 +31,12 @@ LEFT_ASYMMETRY = -0.06  # mean(right - left) at or below: left wink (if long eno
 RIGHT_WINK_MIN_SECONDS = 0.25
 LEFT_WINK_MIN_SECONDS = 0.55  # longer than this user's natural blinks
 WINK_MAX_SECONDS = 1.0
+# Issue #160: a wink also reads as a head turn, so the cursor is held while a
+# closure already leans to one side. This user's natural blinks lean left (mean
+# -0.11..-0.02), so a left lean holds only beyond them; right leans hold at the
+# classification threshold.
+WINK_HOLD_LEFT = -0.12
+WINK_HOLD_SAMPLES = 3  # about 0.1 s; fewer false holds while moving the head
 LONG_BLINK_SECONDS = 1.0  # both eyes closed this long: "long_blink" (stops head scroll)
 SMILE_ON = 0.5
 SMILE_OFF = 0.3
@@ -183,6 +189,12 @@ class EyeGestures:
                         self._emit(events, "wink_left", stamp)
             self.start = None
         self.active = set()
+        if self.start is not None and len(self.asymmetry) >= WINK_HOLD_SAMPLES:
+            lean = sum(self.asymmetry) / len(self.asymmetry)
+            if lean >= self.right_asymmetry and self.detects("wink_right"):
+                self.active.add("wink_right")
+            elif lean <= min(self.left_asymmetry, WINK_HOLD_LEFT) and self.detects("wink_left"):
+                self.active.add("wink_left")
         for name, (_, fire, rearm, hold_level, _) in HELD.items():
             value = values.get(name)
             if not self.detects(name):

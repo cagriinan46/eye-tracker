@@ -622,3 +622,42 @@ def test_resting_face_above_the_recorded_rest_raises_the_levels() -> None:
     assert "smile" in g.active and events == ["smile"]
     # Deliberate gestures do not raise the baseline.
     assert max(g.history["smile"]) < 0.5
+
+
+def test_a_one_sided_closure_holds_the_cursor_after_a_few_samples() -> None:
+    gestures = EyeGestures()
+    run(gestures, [OPEN] * 3)
+    run(gestures, [RIGHT] * 2, start=0.1)
+    assert gestures.pending and "wink_right" not in gestures.active  # 2 samples: not yet
+    run(gestures, [RIGHT], start=0.2)
+    assert gestures.active == {"wink_right"}
+    run(gestures, [OPEN], start=0.3)
+    assert gestures.active == set()
+
+
+def test_natural_blinks_and_mild_left_leans_do_not_hold() -> None:
+    gestures = EyeGestures()
+    run(gestures, [OPEN] * 3 + [BLINK] * 12)  # natural blink, slight left lean
+    assert gestures.pending and gestures.active == set()
+    left = EyeGestures()
+    run(left, [OPEN] * 3 + [(0.66, 0.57)] * 6)  # lean -0.09: like a blink
+    assert left.active == set()
+    run(left, [OPEN] * 3 + [(0.70, 0.55)] * 6, start=2.0)  # lean -0.15
+    assert left.active == {"wink_left"}
+    off = EyeGestures()
+    off.enabled = {"smile"}
+    run(off, [OPEN] * 3 + [RIGHT] * 6)
+    assert off.active == set()  # a switched-off wink never holds
+
+
+def test_a_wink_clicks_where_the_cursor_was_before_the_closure() -> None:
+    desktop_module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    desktop = desktop_module.MacOSDesktop.__new__(desktop_module.MacOSDesktop)
+    desktop.mouse_location = lambda: (999.0, 999.0)
+    desktop.cursor_trail = desktop_module.deque(maxlen=60)
+    assert desktop.rewound_point(10.0) == (999.0, 999.0)  # no history yet
+    for i in range(10):
+        desktop.cursor_trail.append((9.7 + i * 0.05, (100.0 + i * 10, 200.0)))
+    # 9.8 s is the last shown position at least 0.2 s before 10.0 s.
+    assert desktop_module.WINK_REWIND_SECONDS == 0.2
+    assert desktop.rewound_point(10.0) == (120.0, 200.0)

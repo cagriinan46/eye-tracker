@@ -305,7 +305,11 @@ class HeadEngine(Engine):
 
         features, eyes, reason = self.pair.observe(frame, captured_ns)
         ratios = eye_opening(eyes) if eyes is not None else None
-        self.eyes_closed = self.eye_closure.update(ratios) if ratios is not None else None
+        closure = self.eye_closure.update(ratios) if ratios is not None else None
+        # EyeClosure reports None when only one eye looks closed, which also happens
+        # when the head turns and one eye shrinks in the image. Head pointing does
+        # not depend on the eyes, so only a bilateral closure pauses the cursor.
+        self.eyes_closed = None if ratios is None else closure is True
         return features, eyes, reason
 
     def recentre(self):

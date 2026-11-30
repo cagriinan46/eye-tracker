@@ -539,3 +539,19 @@ def test_scroll_neutral_waits_for_the_expression_even_without_cursor_hold() -> N
     desktop.eye_gestures([])
     assert desktop.toolbar.face_holding is True  # scroll neutral waits
     assert desktop.smile_point is None  # but the cursor is not held (switch off)
+
+
+def test_resting_face_above_the_recorded_rest_raises_the_levels() -> None:
+    g = EyeGestures()
+    # A user whose resting smile score is 0.2 (recorded rest 0.03) and brows 0.5.
+    for i in range(60):
+        g.update(i / 30, 0.1, 0.12, 0.2, 0.04, 0.09, 0.5)
+    assert g.active == set()  # without the shift both would hold the cursor
+    assert not g.smiling
+    # A real smile still holds and fires.
+    events = []
+    for i in range(60, 80):
+        events += g.update(i / 30, 0.1, 0.12, 0.85, 0.04, 0.09, 0.5)
+    assert "smile" in g.active and events == ["smile"]
+    # Deliberate gestures do not raise the baseline.
+    assert max(g.history["smile"]) < 0.5

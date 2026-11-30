@@ -28,6 +28,7 @@ from .ring_magnet import RingMagnet
 logger = logging.getLogger(__name__)
 HID = Quartz.kCGEventSourceStateCombinedSessionState
 HOLD_RELEASE_SECONDS = 0.3
+MAX_HOLD_SECONDS = 2.0
 GESTURE_LABELS = {
     "wink_right": "Sağ göz kırpma",
     "wink_left": "Sol göz kırpma",
@@ -67,6 +68,7 @@ class DesktopStats:
     def reset(self, now):
         self.since = now
         self.ticks = self.locked = self.held = self.owned = 0
+        self.held_by = {}
         self.update_ms = []
         self.frames = set()
         self.valid = 0
@@ -80,13 +82,16 @@ class DesktopStats:
         self.valid += getattr(desktop, "last_valid", False)
         self.locked += desktop.magnet.locked is not None
         self.held += desktop.smile_point is not None
+        if desktop.smile_point is not None:
+            for name in getattr(getattr(desktop, "gestures", None), "active", ()) or ("?",):
+                self.held_by[name] = self.held_by.get(name, 0) + 1
         self.owned += desktop.last_cursor is None
         if now - self.since >= self.period:
             ordered = sorted(self.update_ms)
             toolbar = desktop.toolbar
             logger.info(
                 "stats %.0fs frames=%d (%.1f fps) valid=%.0f%% ticks=%d update_ms p50=%.1f p95=%.1f max=%.1f magnet_locked=%.0f%% "
-                "cursor_held=%.0f%% cursor_hidden=%.0f%% head_scroll=%s pending=%s holding=%s",
+                "cursor_held=%.0f%% by=%s cursor_hidden=%.0f%% head_scroll=%s pending=%s holding=%s",
                 now - self.since,
                 len(self.frames),
                 len(self.frames) / max(1e-6, now - self.since),
@@ -97,6 +102,7 @@ class DesktopStats:
                 ordered[-1],
                 100 * self.locked / self.ticks,
                 100 * self.held / self.ticks,
+                self.held_by,
                 100 * self.owned / self.ticks,
                 None if toolbar is None else toolbar.head_scroll,
                 None if toolbar is None else toolbar.head_scroll_pending,
@@ -265,12 +271,20 @@ class MacOSDesktop:
         active = getattr(self.gestures, "active", None)
         if active is None:
             active = {"smile"} if self.gestures.smiling else set()
-        expressing = any(actions.get(name, "off") != "off" for name in active)
-        # The face mesh relaxes after the score drops, so keep holding briefly.
+        raw = any(actions.get(name, "off") != "off" for name in active)
         now = time.monotonic()
-        if expressing:
+        if raw:
+            if getattr(self, "hold_started", None) is None:
+                self.hold_started = now
+        else:
+            self.hold_started = None
+        # Never freeze longer than a deliberate gesture needs; after that the
+        # cursor follows again until the expression ends.
+        capped = raw and now - self.hold_started <= MAX_HOLD_SECONDS
+        # The face mesh relaxes after the score drops, so keep holding briefly.
+        if capped:
             self.hold_release = now + HOLD_RELEASE_SECONDS
-        expressing = expressing or now < getattr(self, "hold_release", 0.0)
+        expressing = capped or (not raw and now < getattr(self, "hold_release", 0.0))
         # A gesture-started head scroll always waits for the expression to end
         # before taking its neutral height (the log showed it taken 2-5 ms after
         # the mouth opened when the cursor hold was switched off).

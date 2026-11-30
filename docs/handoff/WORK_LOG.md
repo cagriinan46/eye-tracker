@@ -1818,3 +1818,38 @@ in head mode: the app had been started from the Desktop launcher
 I added `~/Desktop/Eye Tracker Kafa.command`, outside the repository. It
 calls the same `~/.eye-tracker/run-desktop.sh` with `--model head`. The gaze
 launcher is unchanged.
+
+## 2026-11-30 13:10 +03:00 — Issue #160: desktop stutter fix (cursor hold and head-mode eye gate)
+
+**Report (Fatih):** desktop control "stutters a lot" in head mode.
+
+**Diagnostic log, 2026-11-30 12:54–12:56:**
+- Camera 30 fps; loop p95 under 2.5 ms.
+- The cursor was **held for a facial expression 30–82% of ticks**, although
+  Fatih was not deliberately gesturing.
+- In several 5 s windows the valid share was 0–18%, with the cursor hidden
+  up to 100%.
+- Pucker (→ recentre, his setting) fired once.
+
+The fixed hold levels came from the 2026-11-28 recordings, and on another day
+his resting scores apparently sat above them. The log did not record which
+expression was held, so that is inferred, not shown.
+
+In head mode the cursor was also gated by `EyeClosure`. That returns None
+when one eye looks closed, which also happens when the head turns and one eye
+shrinks in the image. A None made the frame invalid and froze the cursor.
+
+**Changes (branch `fix/160-desktop-stutter`):**
+- Hold and fire levels for smile, mouth, pucker and brows are raised by how
+  far the user's recent resting score sits above the recorded rest. The
+  resting score is the 25th percentile of the last 300 sub-fire samples.
+- A hold lasts at most 2 s.
+- In head mode only a bilateral closure pauses the cursor.
+- The stats log now names the expression that held the cursor (`by=`).
+
+**Replay:** continuous replay of both recordings gives the same events as
+before. Expressions were active 0% of the time in the neutral, look and
+blink phases, and 10% while talking (pucker).
+
+**Checks:** pytest 1035 passed, 16 failed (the 16 are the SVR tests that
+need scikit-learn); ruff and format pass. **No live run yet.**

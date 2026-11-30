@@ -1801,6 +1801,24 @@ empty. A new PR carries them. The merged `feature/desktop-head-cursor` branch
 was not deleted.
 Published as [PR #162](https://github.com/cagriinan46/eye-tracker/pull/162) (OPEN, UNMERGED).
 
+## 2026-11-30 12:55 +03:00 — correction: PR #162 merged; head-mode launcher
+
+Verified: [PR #162](https://github.com/cagriinan46/eye-tracker/pull/162) is
+**MERGED** (2026-11-28T17:36:12Z, squash commit `e8bd9e0`). The entry above
+recorded it as OPEN. After syncing main, `git diff main
+fix/160-desktop-head-followups -- experiments tests` is empty.
+
+Fatih reported that the cursor no longer seemed head-controlled. The
+diagnostic log for 2026-11-30 12:50 showed about 18 fps, against about 30 fps
+in head mode: the app had been started from the Desktop launcher
+`Eye Tracker.command`, which runs the default gaze model (MPIIFaceGaze), not
+`--model head`. All earlier head sessions were launched by the agent with
+`--model head`.
+
+I added `~/Desktop/Eye Tracker Kafa.command`, outside the repository. It
+calls the same `~/.eye-tracker/run-desktop.sh` with `--model head`. The gaze
+launcher is unchanged.
+
 ## 2026-11-30 13:10 +03:00 — Issue #160: desktop stutter fix (cursor hold and head-mode eye gate)
 
 **Report (Fatih):** desktop control "stutters a lot" in head mode.

@@ -1880,3 +1880,5 @@ Python 3.12, and `.venv-fatih` has a NumPy missing `_multiarray_umath`):
 - ruff check and ruff format --check pass. `git diff --check` is clean.
 - **No live run.** The Settings page was not rendered.
 
+
+Published as [PR #165](https://github.com/cagriinan46/eye-tracker/pull/165) (OPEN, UNMERGED; base `fix/160-desktop-stutter`), commit `91b689a`.

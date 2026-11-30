@@ -545,7 +545,7 @@ def test_protocol_skips_the_check_when_asked() -> None:
     other.fitted()
     assert other.phase == "check" and not other.calibrated
     assert preferences.DEFAULTS["calibration_check"] is False
-    for key in ("calibration_check", "magnet", "face_hold"):
+    for key in ("calibration_check", "magnet", "face_hold"):  # "magnet": legacy switch
         with pytest.raises(ValueError, match="açık veya kapalı"):
             preferences.validated({key: "yes"})
 

@@ -52,7 +52,7 @@ function appearance(p){
   $('motionToggle').setAttribute('aria-checked',String(p.reduced_motion));
   $('suggestToggle').setAttribute('aria-checked',String(p.word_suggestions!==false));
   $('checkToggle').setAttribute('aria-checked',String(p.calibration_check===true));
-  $('magnetToggle').setAttribute('aria-checked',String(p.magnet!==false));
+  for(const el of document.querySelectorAll('[data-magnet]'))el.setAttribute('aria-pressed',String(el.dataset.magnet===(p.magnet_strength||'medium')));
   $('faceHoldToggle').setAttribute('aria-checked',String(p.face_hold!==false));
   $('browserToggle').setAttribute('aria-checked',String(p.browser_fields!==false));
   document.documentElement.dataset.kbSize=p.keyboard_size||'medium';
@@ -275,7 +275,7 @@ $('practiceSetup').onclick=()=>navigate('calibration');
 for(const el of document.querySelectorAll('[data-theme-choice]'))el.onclick=()=>saveAppearance({theme:el.dataset.themeChoice});
 $('motionToggle').onclick=()=>saveAppearance({reduced_motion:!state?.preferences?.reduced_motion});
 $('checkToggle').onclick=()=>saveAppearance({calibration_check:!state?.preferences?.calibration_check});
-$('magnetToggle').onclick=()=>saveAppearance({magnet:state?.preferences?.magnet===false});
+for(const el of document.querySelectorAll('[data-magnet]'))el.onclick=()=>saveAppearance({magnet_strength:el.dataset.magnet});
 $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.face_hold===false});
 $('browserToggle').onclick=()=>saveAppearance({browser_fields:state?.preferences?.browser_fields===false});
 for(const el of document.querySelectorAll('[data-kb-size]'))el.onclick=()=>saveAppearance({keyboard_size:el.dataset.kbSize});

@@ -25,7 +25,7 @@ DEFAULTS = {
     "brows_enabled": True,
     "scroll_stop": "long_blink",
     "calibration_check": False,
-    "magnet": True,
+    "magnet_strength": "medium",
     "face_hold": True,
     "browser_fields": True,
     "wink_sensitivity": "medium",
@@ -54,15 +54,26 @@ GESTURE_TIMES = {
     "brows_hold_ms": (200, 1500),
 }
 SENSITIVITIES = ("low", "medium", "high")
+# Desktop magnet strength (Issue #160): "off" or a RingMagnet level.
+MAGNET_STRENGTHS = ("off", "weak", "medium", "strong")
 SCROLL_STOPS = ("long_blink", "smile", "wink_right", "wink_left", "mouth_open", "pucker", "brows")
 KEYBOARD_SIZES = ("small", "medium", "large")
 DEFAULT_PATH = Path.home() / ".eye-tracker" / "desktop-preferences.json"
 
 
 def validated(values):
-    if not isinstance(values, dict) or set(values) - DEFAULTS.keys():
+    if not isinstance(values, dict):
         raise ValueError("Geçersiz görünüm ayarı.")
     values = dict(values)
+    if "magnet" in values:
+        # Before the strength setting the magnet was a switch: off stays off, and on
+        # becomes the new default level.
+        magnet = values.pop("magnet")
+        if type(magnet) is not bool:
+            raise ValueError("Bu ayar açık veya kapalı olmalı.")
+        values.setdefault("magnet_strength", "medium" if magnet else "off")
+    if set(values) - DEFAULTS.keys():
+        raise ValueError("Geçersiz görünüm ayarı.")
     for key in GESTURE_KEYS:
         # Before the per-gesture switches an action of "off" meant switched off, and
         # every other saved action meant switched on.
@@ -81,9 +92,11 @@ def validated(values):
         raise ValueError("Geçersiz klavye boyutu.")
     if any(result[key] not in ACTIONS for key in GESTURE_KEYS):
         raise ValueError("Geçersiz yüz hareketi eylemi.")
-    for key in ("calibration_check", "magnet", "face_hold", "browser_fields", *ENABLED_KEYS):
+    for key in ("calibration_check", "face_hold", "browser_fields", *ENABLED_KEYS):
         if type(result[key]) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
+    if result["magnet_strength"] not in MAGNET_STRENGTHS:
+        raise ValueError("Geçersiz mıknatıs gücü.")
     if result["scroll_stop"] not in SCROLL_STOPS:
         raise ValueError("Geçersiz kaydırma durdurma hareketi.")
     if result["wink_sensitivity"] not in SENSITIVITIES:

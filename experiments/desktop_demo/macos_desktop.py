@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 HID = Quartz.kCGEventSourceStateCombinedSessionState
 HOLD_RELEASE_SECONDS = 0.3
 MAX_HOLD_SECONDS = 2.0
+# The aim ring keeps its size; the magnet's pull radius is a separate user setting.
+RING_RADIUS = 45
 GESTURE_LABELS = {
     "wink_right": "Sağ göz kırpma",
     "wink_left": "Sol göz kırpma",
@@ -90,7 +92,7 @@ class DesktopStats:
             ordered = sorted(self.update_ms)
             toolbar = desktop.toolbar
             logger.info(
-                "stats %.0fs frames=%d (%.1f fps) valid=%.0f%% ticks=%d update_ms p50=%.1f p95=%.1f max=%.1f magnet_locked=%.0f%% "
+                "stats %.0fs frames=%d (%.1f fps) valid=%.0f%% ticks=%d update_ms p50=%.1f p95=%.1f max=%.1f magnet=%s magnet_locked=%.0f%% "
                 "cursor_held=%.0f%% by=%s cursor_hidden=%.0f%% head_scroll=%s pending=%s holding=%s",
                 now - self.since,
                 len(self.frames),
@@ -100,6 +102,9 @@ class DesktopStats:
                 ordered[len(ordered) // 2],
                 ordered[int(0.95 * (len(ordered) - 1))],
                 ordered[-1],
+                desktop.api_pref("magnet_strength", "medium")
+                if hasattr(desktop, "api_pref")
+                else None,
                 100 * self.locked / self.ticks,
                 100 * self.held / self.ticks,
                 self.held_by,
@@ -151,8 +156,7 @@ class MacOSDesktop:
         self.viewport = (content.origin.x, self.size[1] - UI.NSMaxY(content), width, height)
         self.desktop_rect = TargetRect(0, 0, *self.size)
 
-        radius = self.magnet.radius
-        diameter = radius * 2
+        diameter = RING_RADIUS * 2
         self.ring = nonactivating_panel((diameter, diameter))
         self.ring.setHasShadow_(False)
         self.ring.setIgnoresMouseEvents_(True)
@@ -161,7 +165,7 @@ class MacOSDesktop:
         view = UI.NSView.alloc().initWithFrame_(((0, 0), (diameter, diameter)))
         view.setWantsLayer_(True)
         self.ring_layer = view.layer()
-        self.ring_layer.setCornerRadius_(radius)
+        self.ring_layer.setCornerRadius_(RING_RADIUS)
         self.ring_layer.setBorderColor_(UI.NSColor.whiteColor().CGColor())
         self.ring_layer.setBorderWidth_(2)
         self.ring.setContentView_(view)
@@ -237,7 +241,7 @@ class MacOSDesktop:
         center = tuple(map(round, aim))
         if self.last_ring != center:
             x, y = center
-            radius = self.magnet.radius
+            radius = RING_RADIUS
             self.ring.setFrame_display_(
                 ((x - radius, self.size[1] - y - radius), (radius * 2, radius * 2)), False
             )
@@ -385,10 +389,12 @@ class MacOSDesktop:
             if self.ring.isVisible():
                 self.ring.orderOut_(None)
         elif point is not None:
-            if not self.api_pref("magnet", True):
+            strength = self.api_pref("magnet_strength", "medium")
+            if strength == "off":
                 self.magnet.reset()
                 self.assisted = aim
             elif stamp != self.last_sample or self.assisted is None:
+                self.magnet.configure(strength)
                 targets = window_targets(self.feed, self.desktop_rect, now)
                 dock = self.dock_values[:]
                 if dock and now - dock[0][0] <= 0.38:

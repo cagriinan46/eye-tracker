@@ -1997,3 +1997,41 @@ Stats are the medians of the 5 s windows in `~/.eye-tracker/desktop-diagnostics.
 stays available through `EYE_TRACKER_DUAL_MEDIAPIPE=1`. PR #166 is still open
 and pending review. Task B (rigid-landmark head pose) is not started; its
 design and criteria were proposed, not approved.
+
+## 2026-12-01 00:00 +03:00 — Issue #160: user-adjustable desktop magnet strength
+
+**Report (Fatih):** the magnet pulls too strongly. In Brave it pulls the cursor
+onto the address bar, so the tabs above cannot be opened. He asked for the
+strength to be a user setting. Task approved by Fatih, with Orta as the
+default, before B (rigid-landmark head pose).
+
+**Cause (from the code, not observed in Brave):** `RingMagnet` pulls to a
+verified control's centre once that control's edge has stayed within 45 px
+for 0.22 s. Chromium tabs are probably not magnet targets (compare Issue
+#116), so on a tab the nearest target is the address bar just below. A
+read-only accessibility read of Brave's toolbar geometry was attempted and
+failed: the agent's process is not Accessibility-trusted. The distances below
+are a Chromium-like estimate.
+
+**Changes (branch `feature/160-magnet-strength`, stacked on #166):**
+- `magnet_strength` preference: `off` / `weak` (15 px, 0.40 s) / `medium`
+  (30 px, 0.30 s, default) / `strong` (45 px, 0.22 s, the original). It
+  replaces the `magnet` switch. A saved `false` loads as `off`, `true` as
+  `medium`.
+- `RingMagnet.configure(strength)` sets the radius and dwell. Changing the
+  level drops a pending pull.
+- The aim ring keeps a fixed 45 px radius (`RING_RADIUS`). The stats log
+  names the level (`magnet=`).
+- Settings: a four-way segmented control replaces the switch.
+- **Deviation from the proposal:** it said Zayıf and Orta would not pull in a
+  tab/address-bar layout. With tabs about 34 px tall and the bar a few pixels
+  below, a tab's centre is about 23 px from the bar. So Orta still pulls from
+  a tab's lower part, and only Zayıf never pulls from a tab. The tests encode
+  this and it was reported to Fatih.
+- Ruff caught an undefined `radius` in the ring setup before commit; it would
+  have crashed desktop-control start. That path has no unit test.
+
+**Checks** (`~/.virtualenvs/eye-tracker-gazefollower-20261019`): pytest 1052
+passed, 16 failed (the SVR tests that need scikit-learn); ruff check and
+format pass; `git diff --check` clean. **No live run**; the Settings page was
+not rendered.

@@ -544,6 +544,30 @@ are unmeasured. Windows is not supported.
     chosen in all 4 layouts.
   - `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers.
     Gaze models are unchanged.
+- **Magnet strength (Fatih's report, 2026-12-01):** in Brave the desktop magnet
+  pulled the cursor from the tab strip onto the address bar, so tabs could not
+  be selected. The magnet pulls to a verified control's centre once the
+  control's edge has stayed within a radius for a dwell time. Chromium tabs
+  are probably not magnet targets, so the address bar just below won. This is
+  inferred from the code; the Brave geometry was not read, because the agent's
+  process has no Accessibility permission.
+  - Settings → "İmleç mıknatısı" is now Kapalı / Zayıf / Orta / Güçlü
+    (`magnet_strength`), replacing the on/off switch:
+
+    | Level | Pull radius | Dwell |
+    | --- | --- | --- |
+    | Güçlü (`strong`) | 45 px | 0.22 s |
+    | Orta (`medium`, default) | 30 px | 0.30 s |
+    | Zayıf (`weak`) | 15 px | 0.40 s |
+
+    Güçlü is the original setting.
+  - The aim ring keeps its 45 px radius at every level.
+  - A saved switch from before loads as Kapalı (off) or Orta (on).
+  - With a Chromium-like layout (tabs about 34 px tall, the address bar a few
+    pixels below), Zayıf never pulls from a tab. Orta does not pull from the
+    upper part of a tab but can still pull from its lower part; Güçlü pulls
+    from anywhere on it.
+  - The stats log line names the level (`magnet=`).
   - Replay on the second recording: winks 6 right and 7 left for 5
     requested each, with no wrong side and nothing while talking or
     blinking. Mouth 3/3, pucker 4, brows 8. Remaining false events: 3 winks

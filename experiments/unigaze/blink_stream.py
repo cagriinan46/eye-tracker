@@ -9,9 +9,36 @@ from pathlib import Path
 from .settings import BASELINE_PYTHON, ROOT
 
 
+def face_scores(stamp_ns, face_blendshapes):
+    """``(closed, eyes)`` from one frame's Face Landmarker blendshapes.
+
+    ``eyes`` is ``(stamp s, eyeBlinkLeft, eyeBlinkRight, mean mouthSmile, jawOpen,
+    mouthPucker, browInnerUp)``. Both are None unless exactly one face is given: the
+    separate landmarker pauses gestures when a second face appears, and the shared
+    head landmarker passes only the controlling face.
+    """
+    closed = eyes = None
+    if len(face_blendshapes) == 1:
+        scores = {v.category_name: v.score for v in face_blendshapes[0]}
+        left, right = scores.get("eyeBlinkLeft"), scores.get("eyeBlinkRight")
+        smile = [scores.get(k) for k in ("mouthSmileLeft", "mouthSmileRight")]
+        if left is not None and right is not None:
+            smiled = None if None in smile else (smile[0] + smile[1]) / 2
+            held = [scores.get(k) for k in ("jawOpen", "mouthPucker", "browInnerUp")]
+            eyes = (stamp_ns / 1e9, float(left), float(right), smiled, *held)
+            if min(left, right) >= 0.50:
+                closed = True
+            elif max(left, right) <= 0.30:
+                closed = False
+    return closed, eyes
+
+
 class BlinkStream:
-    def __init__(self, camera, cv2):
+    def __init__(self, camera, cv2, external=False):
+        """``external``: another Face Landmarker already sees every processed frame and
+        hands its blendshapes to ``push``; no second landmarker thread is started."""
         self.camera, self.cv2 = camera, cv2
+        self.external = external
         self.stop = threading.Event()
         self.enabled = threading.Event()
         self.lock = threading.Lock()
@@ -19,11 +46,11 @@ class BlinkStream:
         # Issue #160: (stamp, eyeBlinkLeft, eyeBlinkRight, mean mouthSmile, jawOpen,
         # mouthPucker, browInnerUp) for face gestures.
         self.eye_scores = deque(maxlen=24)
-        self.available = False
+        self.available = external
         self.thread = None
 
     def start(self):
-        if self.thread is None:
+        if self.thread is None and not self.external:
             self.thread = threading.Thread(target=self.run, name="desk-blink", daemon=True)
             self.thread.start()
 
@@ -36,6 +63,15 @@ class BlinkStream:
             with self.lock:
                 self.samples.clear()
                 self.eye_scores.clear()
+
+    def push(self, stamp_ns, face_blendshapes):
+        """One frame's blendshapes from the shared landmarker (``external`` mode)."""
+        closed, eyes = face_scores(stamp_ns, face_blendshapes)
+        with self.lock:
+            if self.enabled.is_set():
+                self.samples.append((stamp_ns / 1e9, closed))
+                if eyes is not None:
+                    self.eye_scores.append(eyes)
 
     def drain(self):
         if not self.available:
@@ -90,22 +126,7 @@ class BlinkStream:
                     result = detector.detect_for_video(
                         mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ms
                     )
-                    closed = None
-                    eyes = None
-                    if len(result.face_blendshapes) == 1:
-                        scores = {v.category_name: v.score for v in result.face_blendshapes[0]}
-                        left, right = scores.get("eyeBlinkLeft"), scores.get("eyeBlinkRight")
-                        smile = [scores.get(k) for k in ("mouthSmileLeft", "mouthSmileRight")]
-                        if left is not None and right is not None:
-                            smiled = None if None in smile else (smile[0] + smile[1]) / 2
-                            held = [
-                                scores.get(k) for k in ("jawOpen", "mouthPucker", "browInnerUp")
-                            ]
-                            eyes = (stamp / 1e9, float(left), float(right), smiled, *held)
-                            if min(left, right) >= 0.50:
-                                closed = True
-                            elif max(left, right) <= 0.30:
-                                closed = False
+                    closed, eyes = face_scores(stamp, result.face_blendshapes)
                     with self.lock:
                         if self.enabled.is_set():
                             self.samples.append((stamp / 1e9, closed))

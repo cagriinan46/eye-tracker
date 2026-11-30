@@ -159,3 +159,117 @@ def test_head_engine_eye_state_only_pauses_on_bilateral_closure() -> None:
     engine.pair = SimpleNamespace(observe=lambda frame, ns: ([1.0, 2.0], both, "valid"))
     engine.observe(None, 0)
     assert engine.eyes_closed is True
+
+
+def _shapes(**scores):
+    return [SimpleNamespace(category_name=k, score=v) for k, v in scores.items()]
+
+
+FACE = dict(
+    eyeBlinkLeft=0.1,
+    eyeBlinkRight=0.2,
+    mouthSmileLeft=0.6,
+    mouthSmileRight=0.8,
+    jawOpen=0.05,
+    mouthPucker=0.1,
+    browInnerUp=0.3,
+)
+
+
+def test_face_scores_need_exactly_one_face() -> None:
+    from experiments.unigaze.blink_stream import face_scores
+
+    closed, eyes = face_scores(2_000_000_000, [_shapes(**FACE)])
+    assert closed is False
+    assert eyes == pytest.approx((2.0, 0.1, 0.2, 0.7, 0.05, 0.1, 0.3))
+    assert face_scores(0, [_shapes(**FACE | {"eyeBlinkLeft": 0.6, "eyeBlinkRight": 0.7})])[0]
+    assert face_scores(0, []) == (None, None)
+    assert face_scores(0, [_shapes(**FACE), _shapes(**FACE)]) == (None, None)  # a second face
+
+
+def test_shared_landmarker_feeds_the_gesture_stream_without_a_thread() -> None:
+    from experiments.unigaze.blink_stream import BlinkStream
+
+    blinks = BlinkStream(None, None, external=True)
+    assert blinks.available
+    blinks.enable(True)
+    assert blinks.thread is None  # no second Face Landmarker
+    blinks.push(1_000_000_000, [_shapes(**FACE)])
+    blinks.push(1_033_000_000, [])
+    assert blinks.drain() == [(1.0, False), (1.033, None)]
+    assert len(blinks.drain_eyes()) == 1 and blinks.drain_eyes() == []
+    blinks.enable(False)
+    blinks.push(1_066_000_000, [_shapes(**FACE)])  # outside desktop control: dropped
+    assert blinks.drain() == [] and blinks.drain_eyes() == []
+
+
+def test_head_engine_pushes_the_landmarker_blendshapes(monkeypatch) -> None:
+    from experiments.unigaze.blink_stream import BlinkStream
+
+    engine = HeadEngine.__new__(HeadEngine)
+    engine.shares_face_landmarker = True
+    engine.eye_closure = EyeClosure(HeadEngine.minimum_eye_open)
+    engine.blinks = BlinkStream(None, None, external=True)
+    engine.blinks.enable(True)
+    eyes = [_eye(0, 3), _eye(50, 3)]
+    engine.pair = SimpleNamespace(
+        observe=lambda frame, ns: ([1.0, 2.0], eyes, "valid"),
+        last_blendshapes=(5_000_000_000, [_shapes(**FACE)]),
+    )
+    engine.observe(None, 5_000_000_000)
+    assert engine.blinks.drain_eyes()[0][:3] == pytest.approx((5.0, 0.1, 0.2))
+
+
+def test_dual_mediapipe_switch_restores_the_separate_landmarker(monkeypatch) -> None:
+    import experiments.unigaze.desktop_worker as worker
+
+    seen = {}
+
+    def fake_engine_init(self, camera_index):
+        seen["shares"] = self.shares_face_landmarker
+        self.metadata = {"limitations": []}
+        self.mapping = None
+
+    monkeypatch.setattr(worker.Engine, "__init__", fake_engine_init)
+    monkeypatch.delenv("EYE_TRACKER_DUAL_MEDIAPIPE", raising=False)
+    assert HeadEngine(0).metadata["face_landmarker"] == "shared" and seen["shares"]
+    monkeypatch.setenv("EYE_TRACKER_DUAL_MEDIAPIPE", "1")
+    assert HeadEngine(0).metadata["face_landmarker"] == "dual" and not seen["shares"]
+    assert worker.Engine.shares_face_landmarker is False  # gaze engines are unchanged
+
+
+def test_head_signal_follows_the_largest_face() -> None:
+    def face(x0, x1):
+        return [SimpleNamespace(x=x, y=y) for x in (x0, x1) for y in (0.2, 0.6)]
+
+    assert desktop.largest_face([face(0.1, 0.2), face(0.4, 0.8)], 640, 480) == 1
+    assert desktop.largest_face([face(0.1, 0.6)], 640, 480) == 0
+
+
+def test_shared_landmarker_uses_only_the_controlling_face() -> None:
+    def face(x0, x1):
+        return [
+            SimpleNamespace(x=x0 + (x1 - x0) * (i % 2), y=0.2 + 0.4 * (i % 3 == 0))
+            for i in range(478)
+        ]
+
+    def pose(x):
+        return np.array([[1, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, -50], [0, 0, 0, 1]], float)
+
+    far, near = _shapes(**FACE | {"eyeBlinkRight": 0.9}), _shapes(**FACE)
+    result = SimpleNamespace(
+        face_landmarks=[face(0.05, 0.2), face(0.4, 0.9)],  # a bystander, then the user
+        facial_transformation_matrixes=[pose(-9.0), pose(3.0)],
+        face_blendshapes=[far, near],
+    )
+    landmarks = desktop.HeadLandmarks.__new__(desktop.HeadLandmarks)
+    landmarks.cv2 = SimpleNamespace(cvtColor=lambda frame, code: frame, COLOR_BGR2RGB=None)
+    landmarks.mp = SimpleNamespace(Image=lambda **kw: None, ImageFormat=SimpleNamespace(SRGB=None))
+    landmarks.detector = SimpleNamespace(detect_for_video=lambda image, ms: result)
+    landmarks.last_ms, landmarks.blendshapes = -1, True
+    features, eyes, reason = landmarks.observe(np.zeros((480, 640, 3)), 1_000_000)
+    assert reason == "valid" and features[0] == pytest.approx(3.0)  # the user's pose
+    assert landmarks.last_blendshapes == (1_000_000, [near])
+    result.face_landmarks, result.face_blendshapes = [], []
+    assert landmarks.observe(np.zeros((480, 640, 3)), 2_000_000)[2] == "no_face"
+    assert landmarks.last_blendshapes == (2_000_000, [])

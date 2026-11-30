@@ -525,6 +525,25 @@ are unmeasured. Windows is not supported.
   - Saved files from before keep their meaning: an action of "off" loads as
     switched off, and any other saved action as switched on. Pucker is off
     by default.
+- **One Face Landmarker in head mode (2026-11-30):** head mode used to run two
+  MediaPipe Face Landmarkers on every frame: one for the head pose (1 face) and
+  a separate thread for the gesture blendshapes (2 faces). Now the head
+  landmarker also outputs the blendshapes, and the second one is not started.
+  - Up to two faces are found. The head signal and the gesture scores both
+    come from the largest face, which is the person closest to the camera, as
+    Fatih asked. A bystander further back cannot move the cursor or click.
+    Before, a second face paused gestures, and the head landmarker tracked
+    whichever single face it found.
+  - Offline check on matplotlib's public sample portrait, 640×480, 300 frames:
+    median 4.3 ms per frame against 7.9 ms for the two landmarkers. Gesture
+    scores are identical to the separate landmarker. The head RAY signal
+    shifts by up to 0.60 (a constant offset on the still image), because with
+    two faces MediaPipe re-detects the face every frame instead of tracking
+    it. Calibration absorbs a constant offset; live jitter is untested.
+  - With two copies of that portrait on one frame, the near (larger) one was
+    chosen in all 4 layouts.
+  - `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers.
+    Gaze models are unchanged.
   - Replay on the second recording: winks 6 right and 7 left for 5
     requested each, with no wrong side and nothing while talking or
     blinking. Mouth 3/3, pucker 4, brows 8. Remaining false events: 3 winks

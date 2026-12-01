@@ -2352,3 +2352,11 @@ not reach `main`:
 
 `main` equals the branch at `70a448f`. `main` was linked with `-s ours`, which
 leaves the tree unchanged, and a new PR carries the remaining commits.
+
+## 2026-12-01 14:55 +03:00 — merge record: PR #171; doc conflicts resolved
+
+Verified: [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) is
+**MERGED** into `main` (2026-12-01T11:38:46Z eb074c5): the wink rewind guard and the diagnostics.
+PRs #172 (this branch) and #173 conflicted with it only in WORK_LOG and
+CURRENT_STATE, because each appended entries. `main` was merged into both
+with a normal merge, keeping every entry in time order. No code conflicted.

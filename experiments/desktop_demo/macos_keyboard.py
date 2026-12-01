@@ -144,15 +144,19 @@ class FocusKeyboard:
         self.stopped = self.shift = self.symbols = False
 
     def focused(self):
+        """``(pid, element)`` of a writable focused text field; ``self.reason`` says why not."""
+        self.reason = "untrusted"
         if not AX.AXIsProcessTrusted():
             return None
         element = attribute(self.system, "AXFocusedUIElement")
-        if element is None or attribute(element, "AXRole") not in (
-            "AXTextField",
-            "AXTextArea",
-            "AXComboBox",
-        ):
+        self.reason = "no_focus"
+        if element is None:
             return None
+        role = attribute(element, "AXRole")
+        self.reason = f"role={role}"
+        if role not in ("AXTextField", "AXTextArea", "AXComboBox"):
+            return None
+        self.reason = "secure"
         if attribute(element, "AXSubrole") == "AXSecureTextField":
             return None
         error, pid = AX.AXUIElementGetPid(element, None)
@@ -160,8 +164,10 @@ class FocusKeyboard:
             AX.AXUIElementIsAttributeSettable(element, name, None) == (0, True)
             for name in ("AXSelectedText", "AXValue")
         )
+        self.reason = "own_app" if not error and pid == os.getpid() else "not_writable"
         if error or pid == os.getpid() or not writable:
             return None
+        self.reason = f"ok {role}"
         return pid, element
 
     def prefix_at_caret(self):

@@ -1,6 +1,7 @@
 """Main-thread desktop pointer and command panels for the calibrated session."""
 
 import logging
+import math
 import threading
 import time
 from collections import deque
@@ -35,6 +36,12 @@ RING_RADIUS = 45
 # Issue #160: a wink turns the head reading 0.1-0.2 s before the closure is seen
 # (Fatih's recordings), so a wink clicks where the cursor was this long before.
 WINK_REWIND_SECONDS = 0.2
+# A wink itself moves the cursor about 0.6 degrees (~30 px) before the closure is
+# seen. A larger move in those 0.2 s is the user arriving at a target, so the
+# click then stays where the closure began (Fatih, 2026-12-01: YouTube search).
+WINK_REWIND_MAX_PX = 60.0
+# The main loop normally runs every ~17 ms; longer gaps are logged.
+TICK_GAP_SECONDS = 0.5
 GESTURE_LABELS = {
     "wink_right": "Sağ göz kırpma",
     "wink_left": "Sol göz kırpma",
@@ -95,9 +102,12 @@ class DesktopStats:
         if now - self.since >= self.period:
             ordered = sorted(self.update_ms)
             toolbar = desktop.toolbar
+            gestures = getattr(desktop, "gestures", None)
+            levels = gestures.levels() if hasattr(gestures, "levels") else ({}, {})
             logger.info(
                 "stats %.0fs frames=%d (%.1f fps) valid=%.0f%% ticks=%d update_ms p50=%.1f p95=%.1f max=%.1f magnet=%s magnet_locked=%.0f%% "
-                "cursor_held=%.0f%% by=%s cursor_hidden=%.0f%% head_scroll=%s pending=%s holding=%s",
+                "cursor_held=%.0f%% by=%s cursor_hidden=%.0f%% head_scroll=%s pending=%s holding=%s "
+                "level_shift=%s peak=%s",
                 now - self.since,
                 len(self.frames),
                 len(self.frames) / max(1e-6, now - self.since),
@@ -116,6 +126,7 @@ class DesktopStats:
                 None if toolbar is None else toolbar.head_scroll,
                 None if toolbar is None else toolbar.head_scroll_pending,
                 None if toolbar is None else toolbar.face_holding,
+                *levels,
             )
             self.reset(now)
 
@@ -335,14 +346,24 @@ class MacOSDesktop:
             self.smile_point = None
 
     def rewound_point(self, now):
-        """The shown cursor ``WINK_REWIND_SECONDS`` ago, or the current one."""
+        """Where a wink clicks: the shown cursor ``WINK_REWIND_SECONDS`` ago.
+
+        If the cursor moved more than ``WINK_REWIND_MAX_PX`` since then, the user
+        was still moving onto a target, so the current position is used.
+        """
+        trail = getattr(self, "cursor_trail", ())
+        current = trail[-1][1] if trail else self.mouse_location()
         before = now - WINK_REWIND_SECONDS
         point = None
-        for stamp, shown in getattr(self, "cursor_trail", ()):
+        for stamp, shown in trail:
             if stamp > before:
                 break
             point = shown
-        return point if point is not None else self.mouse_location()
+        moved = None if point is None else math.dist(point, current)
+        self.last_rewind = moved
+        if moved is None or moved > WINK_REWIND_MAX_PX:
+            return current
+        return point
 
     def api_pref(self, key, default):
         values = getattr(self.api, "_preferences", None)
@@ -350,6 +371,16 @@ class MacOSDesktop:
 
     def perform(self, gesture, action, point):
         label = GESTURE_LABELS[gesture]
+        cursor = getattr(self, "last_cursor", None)
+        rewind = getattr(self, "last_rewind", None) if gesture.startswith("wink") else None
+        logger.info(
+            "action %s -> %s at %s (cursor %s, rewind %s px)",
+            gesture,
+            action,
+            None if point is None else tuple(round(v) for v in point),
+            None if cursor is None else tuple(round(v) for v in cursor),
+            None if rewind is None else round(rewind),
+        )
         if action in ("left", "right"):
             self.toolbar.click(action, point)
         elif action == "double":
@@ -432,6 +463,13 @@ class MacOSDesktop:
         if self.closed:
             self.stop()
             return
+        started_tick = time.monotonic()
+        last = getattr(self, "last_tick", None)
+        if self.toolbar is not None and last is not None:
+            gap = started_tick - last
+            if gap >= TICK_GAP_SECONDS:
+                logger.info("main loop gap %.1f s (another window or a slow call)", gap)
+        self.last_tick = started_tick
         try:
             if getattr(self.api, "supports_recentre", lambda: False)():
                 held = bool(Quartz.CGEventSourceKeyState(HID, R_KEY_CODE))

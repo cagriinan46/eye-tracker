@@ -97,6 +97,10 @@ class EyeGestures:
         self.holds = {name: spec[4] for name, spec in HELD.items()}
         self.history = {name: deque(maxlen=BASELINE_SAMPLES) for name in REST}
         self.active = set()
+        # Diagnostics: current level shift per expression and peak scores since the
+        # last ``levels()`` call (both logged with the desktop stats).
+        self.shifts = dict.fromkeys(REST, 0.0)
+        self.peaks = {}
         # Gestures switched on in Settings; None detects all. Switched-off ones never
         # emit an event, hold the cursor or start a hold timer.
         self.enabled = None
@@ -144,8 +148,19 @@ class EyeGestures:
         if value < fire:
             history.append(value)
         if len(history) < BASELINE_MIN_SAMPLES:
-            return 0.0
-        return max(0.0, sorted(history)[len(history) // 4] - REST[name])
+            result = 0.0
+        else:
+            result = max(0.0, sorted(history)[len(history) // 4] - REST[name])
+        self.shifts[name] = result
+        self.peaks[name] = max(self.peaks.get(name, 0.0), value)
+        return result
+
+    def levels(self):
+        """``(shifts, peaks)`` rounded for the log; peaks restart after each call."""
+        shifts = {k: round(v, 2) for k, v in self.shifts.items() if v}
+        peaks = {k: round(v, 2) for k, v in self.peaks.items()}
+        self.peaks = {}
+        return shifts, peaks
 
     def _emit(self, events, name, stamp):
         if self.last_event is None or stamp - self.last_event >= REFRACTORY_SECONDS:

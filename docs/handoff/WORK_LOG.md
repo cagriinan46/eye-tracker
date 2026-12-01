@@ -2288,3 +2288,17 @@ Recorded in `experiments/rigid_head_pose/RESULTS.md`.
 **Decision needed (Fatih):** whether to add a NOSE pointer option to the desktop
 head mode, as a separate task, and how to compare it with RAY. Nothing in the
 desktop changed.
+
+## 2026-12-01 14:40 +03:00 — correction: PR #170 merged before the results; follow-up PR
+
+Verified: [PR #170](https://github.com/cagriinan46/eye-tracker/pull/170) was
+**MERGED** into `main` at 2026-11-30T21:39:12Z (00:39 +03:00) as squash
+`1cd1d77`. That was before session A. These later commits on the branch did
+not reach `main`:
+- Amendment 1;
+- the `EXPRESSIONS` fix;
+- the recorder metadata fix;
+- RESULTS.md and their log entries.
+
+`main` equals the branch at `70a448f`. `main` was linked with `-s ours`, which
+leaves the tree unchanged, and a new PR carries the remaining commits.

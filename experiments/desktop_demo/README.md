@@ -616,6 +616,24 @@ are unmeasured. Windows is not supported.
   In head movement, mouth open and mouth sideways the cursor is briefly held
   with no wink. The 0.2 s rewind is chosen from the recordings, not measured
   live.
+- **Rewind guard and diagnostics (Fatih's report, 2026-12-01):** in Brave the
+  YouTube search keyboard did not open, and gestures felt late or missed.
+  - The 0.2 s wink rewind assumed a still cursor. A wink made right after
+    moving onto a field clicked outside it. The rewind is now skipped when
+    the cursor moved more than 60 px in those 0.2 s
+    (`WINK_REWIND_MAX_PX`). A wink alone moves it about 30 px.
+  - The diagnostics log (`~/.eye-tracker/desktop-diagnostics.log`) now
+    records:
+    - every gesture action, with its click point, the shown cursor and the
+      rewind distance;
+    - each automatic keyboard reveal after a click: opened or not, why (for
+      example `role=AXGroup`, `no_focus`) and how long the accessibility call
+      took;
+    - main-loop gaps of 0.5 s or more;
+    - the current expression level shifts (`level_shift=`) and peak scores
+      (`peak=`) in every stats line.
+  - The 9 s low-tick window on 2026-12-01 13:48 was the app's settings or menu
+    window being open (Fatih), not a fault.
   - Replay on the second recording: winks 6 right and 7 left for 5
     requested each, with no wrong side and nothing while talking or
     blinking. Mouth 3/3, pucker 4, brows 8. Remaining false events: 3 winks

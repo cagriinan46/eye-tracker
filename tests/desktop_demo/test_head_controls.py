@@ -656,8 +656,48 @@ def test_a_wink_clicks_where_the_cursor_was_before_the_closure() -> None:
     desktop.mouse_location = lambda: (999.0, 999.0)
     desktop.cursor_trail = desktop_module.deque(maxlen=60)
     assert desktop.rewound_point(10.0) == (999.0, 999.0)  # no history yet
+    # The wink itself drifts the cursor 5 px per sample: 35 px in total.
     for i in range(10):
-        desktop.cursor_trail.append((9.7 + i * 0.05, (100.0 + i * 10, 200.0)))
+        desktop.cursor_trail.append((9.7 + i * 0.05, (100.0 + i * 5, 200.0)))
     # 9.8 s is the last shown position at least 0.2 s before 10.0 s.
     assert desktop_module.WINK_REWIND_SECONDS == 0.2
-    assert desktop.rewound_point(10.0) == (120.0, 200.0)
+    assert desktop.rewound_point(10.0) == (110.0, 200.0)
+    assert desktop.last_rewind == pytest.approx(35.0)
+
+
+def test_a_wink_right_after_moving_onto_a_target_clicks_where_the_cursor_is() -> None:
+    desktop_module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    desktop = desktop_module.MacOSDesktop.__new__(desktop_module.MacOSDesktop)
+    desktop.mouse_location = lambda: (999.0, 999.0)
+    desktop.cursor_trail = desktop_module.deque(maxlen=60)
+    # The user glides 300 px onto a search field and winks at once.
+    for i in range(10):
+        desktop.cursor_trail.append((9.7 + i * 0.05, (100.0 + i * 30, 200.0)))
+    assert desktop.rewound_point(10.0) == (370.0, 200.0)  # no rewind past 60 px
+    assert desktop.last_rewind > desktop_module.WINK_REWIND_MAX_PX
+
+
+def test_actions_are_logged_with_click_point_cursor_and_rewind(caplog) -> None:
+    desktop_module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    desktop = desktop_module.MacOSDesktop.__new__(desktop_module.MacOSDesktop)
+    clicks = []
+    desktop.toolbar = SimpleNamespace(
+        click=lambda side, point, count=1: clicks.append(point), show_hint=lambda text: None
+    )
+    desktop.last_cursor, desktop.last_rewind = (130.4, 200.0), 30.2
+    with caplog.at_level("INFO", logger=desktop_module.logger.name):
+        desktop.perform("wink_right", "left", (100.0, 200.0))
+    assert clicks == [(100.0, 200.0)]
+    assert (
+        "action wink_right -> left at (100, 200) (cursor (130, 200), rewind 30 px)" in caplog.text
+    )
+
+
+def test_gesture_levels_report_shift_and_peaks_then_restart() -> None:
+    gestures = EyeGestures()
+    for i in range(40):  # a resting smile score of 0.10, above the recorded 0.03
+        gestures.update(i / 30, 0.1, 0.1, 0.10)
+    gestures.update(40 / 30, 0.1, 0.1, 0.45)
+    shifts, peaks = gestures.levels()
+    assert shifts == {"smile": 0.07} and peaks["smile"] == 0.45
+    assert gestures.levels()[1] == {}

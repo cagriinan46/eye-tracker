@@ -851,8 +851,17 @@ class Toolbar:
             self.show_hint("Kafa ortalandı." if self.recentre() else "Ortalanamadı.")
         if self.reveal_after is not None and now >= self.reveal_after:
             self.reveal_after = None
-            if not self.paused and self.keyboard.target is None and self.keyboard.reveal():
-                self.hide()
+            if not self.paused and self.keyboard.target is None:
+                started = time.perf_counter()
+                revealed = self.keyboard.reveal()
+                logger.info(
+                    "keyboard after click: %s (%s) in %.0f ms",
+                    "opened" if revealed else "not opened",
+                    getattr(self.keyboard, "reason", "?"),
+                    (time.perf_counter() - started) * 1000,
+                )
+                if revealed:
+                    self.hide()
 
     def tick(self, stamp, now, point, closed, assisted=None):
         self.process_results()

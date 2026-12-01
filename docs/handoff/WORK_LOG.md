@@ -2201,6 +2201,56 @@ commit is new to #170's history, so Git saw the same documentation edits twice.
 leaves the tree unchanged. #170 is the last stacked branch; new branches will
 start from an updated `main` after the previous PR merges.
 
+## 2026-12-01 13:55 +03:00 — Issue #160: wink rewind guard and desktop diagnostics
+
+**Report (Fatih, 13:50):** in Brave, on YouTube, the keyboard does not open
+again. What worked yesterday does not work today, and gestures are detected
+late or not at all.
+
+**Checked:**
+- The keyboard and reveal code (`macos_keyboard.py`, `macos_toolbar.py`) is
+  unchanged since `e8bd9e0` (2026-11-30). His saved preferences still have
+  `browser_fields` on; the old `magnet: true` loads as Orta.
+- The log of the 13:46–13:49 session:
+  - 30 fps and 100 % valid frames.
+  - Gestures fired: 3 right winks and 3 smiles.
+  - The cursor was held for a smile in up to 45 % of a 5 s window.
+  - One 13 s window had 202 ticks (normally about 275 per 5 s). Fatih says the
+    app's settings or menu was open then, so it is not a fault.
+- There were no errors or tracebacks in the log.
+
+**Likely cause (inferred, not observed):** the #168 wink click goes to the
+cursor position 0.2 s before the closure. That assumes a still cursor. A
+wink right after gliding onto the search field clicks outside it, so the
+field never takes focus and no keyboard opens. Smiles may also be firing less
+often because the #164 adaptive levels rise with a higher resting score. The
+log could not show this.
+
+**Changes (branch `fix/160-wink-rewind-guard-diagnostics`, from `main`; not
+stacked):**
+- `rewound_point` returns the current cursor when the cursor moved more than
+  `WINK_REWIND_MAX_PX = 60` px in the rewind window. A wink alone is about
+  30 px.
+- `logger.info` lines are added for:
+  - each action (gesture, action, click point, shown cursor, rewind distance);
+  - the automatic keyboard reveal after a click (opened or not, the
+    `FocusKeyboard.reason`, the duration);
+  - main-loop gaps of at least 0.5 s.
+- Stats lines gain `level_shift=` (current adaptive shifts) and `peak=` (peak
+  scores per 5 s) from the new `EyeGestures.levels()`.
+
+**Checks:** pytest 1066 passed, 16 failed (the SVR tests that need
+scikit-learn). `test_unigaze::test_cancelled_startup_reaps_worker_and_nested_child`
+failed once with `PermissionError` from `killpg`; it passed in 4 reruns, with
+and without this change. Ruff check and format pass; `git diff --check` is
+clean. **No live run.**
+
+**Next:** Fatih uses Brave and YouTube again with this build. The new log lines
+should then show whether the click lands in the field and why the keyboard
+does or does not open.
+
+Published as [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) (OPEN, UNMERGED; base `main`), commit `d2fd27e`.
+
 ## 2026-12-01 14:26 +03:00 — Issue #160: nose-tip pointer option for head mode
 
 Fatih approved adding a nose-tip pointer after the #169 exploratory result.
@@ -2230,7 +2280,7 @@ Fatih approved adding a nose-tip pointer after the #169 exploratory result.
 
 Published as [PR #173](https://github.com/cagriinan46/eye-tracker/pull/173) (OPEN, UNMERGED; base `main`), commit `e102c63`.
 
-## 2026-12-01 14:50 +03:00 — Issue #160: nose tip fixed as the head pointer; Settings switch removed
+## 2026-12-01 14:47 +03:00 — Issue #160: nose tip fixed as the head pointer; Settings switch removed
 
 After trying Burun ucu live, Fatih decided: "burun iyi". The cursor is
 controlled with the nose for now, and he will say if it should change back. He

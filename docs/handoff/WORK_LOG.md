@@ -2248,3 +2248,5 @@ clean. **No live run.**
 **Next:** Fatih uses Brave and YouTube again with this build. The new log lines
 should then show whether the click lands in the field and why the keyboard
 does or does not open.
+
+Published as [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) (OPEN, UNMERGED; base `main`), commit `d2fd27e`.

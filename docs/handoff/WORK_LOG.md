@@ -2227,3 +2227,5 @@ Fatih approved adding a nose-tip pointer after the #169 exploratory result.
   check and format pass; `git diff --check` clean.
 
 **Not done:** no live run.
+
+Published as [PR #173](https://github.com/cagriinan46/eye-tracker/pull/173) (OPEN, UNMERGED; base `main`), commit `e102c63`.

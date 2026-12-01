@@ -282,10 +282,11 @@ class HeadEngine(Engine):
         "Recentre by holding R; recalibrate after large changes in seating.",
     )
 
-    def __init__(self, camera_index):
+    def __init__(self, camera_index, signal="ray"):
         # One Face Landmarker per frame gives both the head pose and the gesture
         # scores. EYE_TRACKER_DUAL_MEDIAPIPE=1 restores the separate gesture one.
         self.shares_face_landmarker = os.environ.get("EYE_TRACKER_DUAL_MEDIAPIPE") != "1"
+        self.signal = signal  # "ray" or "nose", chosen in Settings before the camera starts
         super().__init__(camera_index)
         from experiments.head_pointer.desktop import FILTER, HeadFilter, RecentredMapping
 
@@ -295,6 +296,7 @@ class HeadEngine(Engine):
             filter=f"One Euro min_cutoff {FILTER.min_cutoff} Hz, beta {FILTER.beta} (Issue #158)",
             filter_source_sha256=None,
             face_landmarker="shared" if self.shares_face_landmarker else "dual",
+            pointer_signal=self.signal,
         )
         self.metadata["limitations"] = [
             line for line in self.metadata["limitations"] if "Lateral head" not in line
@@ -304,7 +306,11 @@ class HeadEngine(Engine):
         from experiments.head_pointer.desktop import HeadLandmarks
         from experiments.unigaze.settings import head_face_model
 
-        return HeadLandmarks(head_face_model(), blendshapes=self.shares_face_landmarker)
+        return HeadLandmarks(
+            head_face_model(),
+            blendshapes=self.shares_face_landmarker,
+            signal=getattr(self, "signal", "ray"),
+        )
 
     def observe(self, frame, captured_ns):
         from experiments.head_pointer.desktop import eye_opening
@@ -341,13 +347,16 @@ def serve_preview(sock, engine):
         pass
 
 
-def main(fd, camera_index, preview_fd=None, model_name="unigaze"):
+def main(fd, camera_index, preview_fd=None, model_name="unigaze", head_signal="ray"):
     sock = socket.socket(fileno=fd)
     engine = None
     preview_sock = socket.socket(fileno=preview_fd) if preview_fd is not None else None
     preview_thread = None
     try:
-        engine = ENGINES[model_name](camera_index)
+        if model_name == "head":
+            engine = HeadEngine(camera_index, signal=head_signal)
+        else:
+            engine = ENGINES[model_name](camera_index)
         if preview_sock is not None:
             preview_thread = threading.Thread(
                 target=serve_preview, args=(preview_sock, engine), daemon=True
@@ -406,4 +415,5 @@ if __name__ == "__main__":
         int(sys.argv[2]),
         int(sys.argv[3]) if len(sys.argv) > 3 else None,
         sys.argv[4] if len(sys.argv) > 4 else "unigaze",
+        sys.argv[5] if len(sys.argv) > 5 else "ray",
     )

@@ -2293,6 +2293,35 @@ rigid_head_pose 8 passed; full suite 1063 passed, 16 failed (the SVR tests
 that need scikit-learn); ruff check and format pass. No outcome was computed
 at any point.
 
+## 2026-12-01 14:26 +03:00 — Issue #160: nose-tip pointer option for head mode
+
+Fatih approved adding a nose-tip pointer after the #169 exploratory result.
+
+**Changes (branch `feature/160-nose-pointer`, from `main`):**
+- `head_signal` preference: `ray` (default) or `nose`. Settings → "Kafa imleci
+  kaynağı" offers Kafa yönü / Burun ucu, with a note on body movement and
+  recalibration.
+- `HeadLandmarks(signal=...)`: `nose` returns the controlling face's landmark 1
+  (x, y) as the 2D feature. Everything downstream is unchanged: Ridge, One
+  Euro, recentring, gestures and blendshapes.
+- The runtime passes the preference to `CameraModel(head_signal=...)` at camera
+  start. It reaches the worker as the 5th argument to
+  `HeadEngine(signal=...)`. The metadata records `pointer_signal`.
+- A change takes effect at the next camera start and calibration. Calibration
+  is per camera start anyway.
+
+**Checks:**
+- Tests: the controlling face's nose tip is used; an unknown signal is
+  rejected; the preference reaches the worker.
+- Real-MediaPipe smoke test on matplotlib's sample portrait: both signals are
+  valid and the gesture blendshapes still come from one face.
+- pytest 1065 passed, 16 failed (the SVR tests that need scikit-learn); ruff
+  check and format pass; `git diff --check` clean.
+
+**Not done:** no live run.
+
+Published as [PR #173](https://github.com/cagriinan46/eye-tracker/pull/173) (OPEN, UNMERGED; base `main`), commit `e102c63`.
+
 ## 2026-12-01 14:30 +03:00 — Issue #169: session B and the preregistered result (FAIL); NOSE exploratory
 
 Session B, `.venv/rigid-head-pose-fatih-B.npz` (local only), ran about
@@ -2353,6 +2382,27 @@ not reach `main`:
 `main` equals the branch at `70a448f`. `main` was linked with `-s ours`, which
 leaves the tree unchanged, and a new PR carries the remaining commits.
 
+## 2026-12-01 14:47 +03:00 — Issue #160: nose tip fixed as the head pointer; Settings switch removed
+
+After trying Burun ucu live, Fatih decided: "burun iyi". The cursor is
+controlled with the nose for now, and he will say if it should change back. He
+asked to remove the switch from Settings.
+
+**Changes (same branch, PR #173):**
+- `runtime.HEAD_POINTER_SIGNAL = "nose"` is passed to the worker at camera
+  start. `ray` is still supported by the worker and restores the #156 head
+  pose.
+- The `head_signal` preference and the Settings section are removed. A saved
+  `head_signal` from the short-lived switch is ignored on load.
+- Tests: head mode passes `nose`, and an old saved `head_signal` loads
+  without error.
+
+**Correction (14:52):** merge commit `a9157b3` was pushed with two Ruff E402
+errors. The constant sat between imports in `runtime.py`, and the check's exit
+code was lost by piping it into `tail`. The constant now follows the imports.
+`ruff check .` and `ruff format --check .` exit 0; pytest 1068 passed, 16
+failed (the SVR tests that need scikit-learn).
+
 ## 2026-12-01 14:55 +03:00 — merge record: PR #171; doc conflicts resolved
 
 Verified: [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) is
@@ -2360,3 +2410,11 @@ Verified: [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) is
 PRs #172 (this branch) and #173 conflicted with it only in WORK_LOG and
 CURRENT_STATE, because each appended entries. `main` was merged into both
 with a normal merge, keeping every entry in time order. No code conflicted.
+
+## 2026-12-01 15:00 +03:00 — merge record: PR #172
+
+Verified: [PR #172](https://github.com/cagriinan46/eye-tracker/pull/172) is
+**MERGED** into `main` (2026-12-01T11:51:19Z e0733de): the #169 Amendment 1, the RESULTS
+(preregistered FAIL) and the recorder fix. PR #173 then conflicted only in
+WORK_LOG and CURRENT_STATE. `main` was merged in, and the entries of both
+branches were ordered by time.

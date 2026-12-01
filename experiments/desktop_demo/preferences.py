@@ -72,6 +72,8 @@ def validated(values):
         if type(magnet) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
         values.setdefault("magnet_strength", "medium" if magnet else "off")
+    # The head-pointer choice left Settings (Fatih, 2026-12-01: nose tip for now).
+    values.pop("head_signal", None)
     if set(values) - DEFAULTS.keys():
         raise ValueError("Geçersiz görünüm ayarı.")
     for key in GESTURE_KEYS:

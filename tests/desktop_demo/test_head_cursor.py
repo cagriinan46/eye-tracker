@@ -266,10 +266,74 @@ def test_shared_landmarker_uses_only_the_controlling_face() -> None:
     landmarks.cv2 = SimpleNamespace(cvtColor=lambda frame, code: frame, COLOR_BGR2RGB=None)
     landmarks.mp = SimpleNamespace(Image=lambda **kw: None, ImageFormat=SimpleNamespace(SRGB=None))
     landmarks.detector = SimpleNamespace(detect_for_video=lambda image, ms: result)
-    landmarks.last_ms, landmarks.blendshapes = -1, True
+    landmarks.last_ms, landmarks.blendshapes, landmarks.signal = -1, True, "ray"
     features, eyes, reason = landmarks.observe(np.zeros((480, 640, 3)), 1_000_000)
     assert reason == "valid" and features[0] == pytest.approx(3.0)  # the user's pose
     assert landmarks.last_blendshapes == (1_000_000, [near])
     result.face_landmarks, result.face_blendshapes = [], []
     assert landmarks.observe(np.zeros((480, 640, 3)), 2_000_000)[2] == "no_face"
     assert landmarks.last_blendshapes == (2_000_000, [])
+
+
+def test_nose_signal_uses_the_controlling_face_nose_tip() -> None:
+    def face(x0, x1):
+        points = [
+            SimpleNamespace(x=x0 + (x1 - x0) * (i % 2), y=0.2 + 0.4 * (i % 3 == 0))
+            for i in range(478)
+        ]
+        points[1] = SimpleNamespace(x=(x0 + x1) / 2, y=0.45)  # nose tip
+        return points
+
+    result = SimpleNamespace(
+        face_landmarks=[face(0.05, 0.2), face(0.4, 0.9)],
+        facial_transformation_matrixes=[],  # NOSE needs no matrix
+        face_blendshapes=[],
+    )
+    landmarks = desktop.HeadLandmarks.__new__(desktop.HeadLandmarks)
+    landmarks.cv2 = SimpleNamespace(cvtColor=lambda frame, code: frame, COLOR_BGR2RGB=None)
+    landmarks.mp = SimpleNamespace(Image=lambda **kw: None, ImageFormat=SimpleNamespace(SRGB=None))
+    landmarks.detector = SimpleNamespace(detect_for_video=lambda image, ms: result)
+    landmarks.last_ms, landmarks.blendshapes, landmarks.signal = -1, False, "nose"
+    features, eyes, reason = landmarks.observe(np.zeros((480, 640, 3)), 1_000_000)
+    assert reason == "valid" and features == pytest.approx([0.65, 0.45])
+    with pytest.raises(ValueError, match="head signal"):
+        desktop.HeadLandmarks(signal="chin")
+
+
+def test_head_mode_uses_the_nose_tip_and_the_old_setting_is_ignored(tmp_path, monkeypatch) -> None:
+    import experiments.unigaze.desktop_worker as worker
+    from experiments.desktop_demo import preferences, runtime
+
+    assert runtime.HEAD_POINTER_SIGNAL == "nose"
+    assert "head_signal" not in preferences.DEFAULTS
+    saved = tmp_path / "old.json"
+    saved.write_text('{"head_signal": "ray", "theme": "dark"}')  # from the short-lived switch
+    assert preferences.load(saved)["theme"] == "dark"
+
+    def fake_engine_init(self, camera_index):
+        self.metadata = {"limitations": []}
+        self.mapping = None
+
+    monkeypatch.setattr(worker.Engine, "__init__", fake_engine_init)
+    assert HeadEngine(0, signal="nose").metadata["pointer_signal"] == "nose"
+    assert HeadEngine(0).metadata["pointer_signal"] == "ray"
+
+    import experiments.desktop_demo.unigaze_model as unigaze_model
+
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_model(camera_index, stop_event=None, **options):
+        seen.update(options)
+        raise Stop
+
+    monkeypatch.setattr(unigaze_model, "CameraModel", fake_model)
+    api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=tmp_path / "p.json")
+    try:
+        api._run()
+    except Stop:
+        pass
+    api.close()
+    assert seen == {"model_name": "head", "head_signal": "nose"}

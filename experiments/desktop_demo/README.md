@@ -544,6 +544,20 @@ are unmeasured. Windows is not supported.
     chosen in all 4 layouts.
   - `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers.
     Gaze models are unchanged.
+- **Nose-tip pointer (Fatih's decision, 2026-12-01):** head mode now drives the
+  cursor with the nose tip's image position (landmark 1) of the controlling
+  face, instead of RAY.
+  - The same app calibration, Ridge mapping, One Euro filter, recentring and
+    gestures apply. Session metadata records `pointer_signal`.
+  - There is no Settings choice. A short-lived "Kafa imleci kaynağı" switch
+    was removed at Fatih's request, and a saved `head_signal` is ignored.
+    `runtime.HEAD_POINTER_SIGNAL = "ray"` restores the #156 head pose.
+  - Why: in the #169 sessions the nose tip shifted about half as much as the
+    head pose during winks (4–5 % against 10–12 % of the left–right span).
+    This is exploratory, not preregistered. Fatih found it good in live use.
+  - Costs: the nose tip also follows sideways body movement. In #156 it was
+    the slowest of three passing pointers (median 4.11 s against 3.79 s for
+    RAY).
 - **Magnet strength (Fatih's report, 2026-12-01):** in Brave the desktop magnet
   pulled the cursor from the tab strip onto the address bar, so tabs could not
   be selected. The magnet pulls to a verified control's centre once the

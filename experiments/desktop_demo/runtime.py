@@ -16,6 +16,10 @@ from .protocol import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Head mode drives the cursor with the nose tip (Fatih's decision, 2026-12-01,
+# after #169: about half the wink shift of RAY). "ray" restores the #156 head pose.
+HEAD_POINTER_SIGNAL = "nose"
+
 
 class DesktopAPI:
     def __init__(
@@ -484,6 +488,8 @@ class DesktopAPI:
                     if self._model_name in ("mpiifacegaze", "head")
                     else {}
                 )
+                if self._model_name == "head":
+                    options["head_signal"] = HEAD_POINTER_SIGNAL
                 model = CameraModel(self._camera_index, stop_event=self._stop, **options)
             with self._lock:
                 if self._stop.is_set():

@@ -2251,6 +2251,48 @@ does or does not open.
 
 Published as [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) (OPEN, UNMERGED; base `main`), commit `d2fd27e`.
 
+## 2026-12-01 14:12 +03:00 — Issue #169: session A recorded; Amendment 1 (winks only) before any outcome
+
+Fatih reported more wink drift with the #171 build. The new log lines
+(13:58–14:01) show:
+- Wink clicks land within 0–14 px of the shown cursor (one at 45 px), so the
+  rewind is not the problem; the drift comes from the head signal itself.
+- The keyboard opened when a smile click hit the YouTube search box
+  (`AXComboBox`). The other clicks hit links, checkboxes or page groups.
+- Smile peaks were 0.46–0.57 against a 0.5 fire level, which explains the
+  missed and late smiles. Adaptive shifts were 0.
+
+He chose to run B now. The app was closed and the checkout was switched to
+`experiment/169-rigid-head-pose`.
+
+Session A, `.venv/rigid-head-pose-fatih-A.npz` (local only, 28.9 MB), was
+recorded at about 14:05–14:10 in a library. Data-quality check only:
+- completed; 5415 frames at a median 33.7 ms; 1920×1080 camera frames;
+- face and matrix found in 100 % of frames; all 30 segments present;
+- events: right wink 8 (none at the top right), left wink 19, brows 13,
+  smile 1, mouth open 0;
+- smile and mouth-open peaks stayed below 0.5, and the recorder's wording was
+  weaker than the 2026-11-28 recorder's.
+
+Fatih chose to focus on winks for now. **Amendment 1** in the README: the
+pooled shift uses wink events only; smile, mouth open and brows are
+descriptive. No shift, jitter or verdict was computed before the amendment,
+and session A counts. The synthetic test now expects 30 pooled events. The
+rigid_head_pose tests pass; ruff check and format pass.
+
+Next: session B, at least 10 minutes after A.
+
+**Correction (14:16):** the entry above says the rigid_head_pose tests passed.
+They did not. Commit `4dc6798` was pushed with one failure, because the
+command chain did not stop on it. `EXPRESSIONS` was derived from `PRIMARY`, so
+narrowing `PRIMARY` also dropped the smile and mouth-open events from the
+descriptive report.
+
+`EXPRESSIONS` now lists all five expressions explicitly. After the fix:
+rigid_head_pose 8 passed; full suite 1063 passed, 16 failed (the SVR tests
+that need scikit-learn); ruff check and format pass. No outcome was computed
+at any point.
+
 ## 2026-12-01 14:26 +03:00 — Issue #160: nose-tip pointer option for head mode
 
 Fatih approved adding a nose-tip pointer after the #169 exploratory result.
@@ -2280,6 +2322,66 @@ Fatih approved adding a nose-tip pointer after the #169 exploratory result.
 
 Published as [PR #173](https://github.com/cagriinan46/eye-tracker/pull/173) (OPEN, UNMERGED; base `main`), commit `e102c63`.
 
+## 2026-12-01 14:30 +03:00 — Issue #169: session B and the preregistered result (FAIL); NOSE exploratory
+
+Session B, `.venv/rigid-head-pose-fatih-B.npz` (local only), ran about
+14:14:54–14:19:12. Data quality:
+- completed; 5407 frames; face found in 100 %; all 30 segments present;
+- wink events: right 7 (none at the top left or top right), left 15; brows 13;
+  no smile or mouth-open events.
+
+**Deviation found before the analysis was run:** the break was about 5 minutes,
+not the preregistered 10. The agent had told Fatih that B could start at once.
+It was decided, without seeing outcomes, to count B and report the deviation.
+The recorder also stored the save time as `started_local`; this is fixed for
+future sessions (real start plus `saved_local`).
+
+**Preregistered analysis** (run once on A and B):
+
+| Session | MP | RIGID | NOSE (descriptive) |
+| --- | --- | --- | --- |
+| A | 100.1 px | 88.0 px (−12 %) | 37.8 px |
+| B | 81.0 px | 75.2 px (−7 %) | 47.2 px |
+
+These are pooled wink shifts. The rule needed RIGID ≤ 0.5 × MP, so both
+sessions fail and the overall result is **FAIL**. Jitter was 20–27 px for all
+signals, and all were valid in 100 % of frames.
+
+**Exploratory, after the verdict:**
+- Calibration RMS was 158–221 px for every signal. The bottom dots were
+  pointed at with the same head pitch as the centre (MP about +20°, against
+  +5–13° at the top), so the vertical scale is poorly determined.
+- Calibration-free check, wink shift as a share of each signal's left–right
+  pose span:
+
+  | Signal | A | B |
+  | --- | --- | --- |
+  | MP | 11.5 % | 10.5 % |
+  | RIGID | 9.0 % | 8.1 % |
+  | NOSE | 4.1 % | 5.0 % |
+
+- RIGID moves about as many degrees as MP during a wink (2.0–2.5°).
+
+Recorded in `experiments/rigid_head_pose/RESULTS.md`.
+
+**Decision needed (Fatih):** whether to add a NOSE pointer option to the desktop
+head mode, as a separate task, and how to compare it with RAY. Nothing in the
+desktop changed.
+
+## 2026-12-01 14:40 +03:00 — correction: PR #170 merged before the results; follow-up PR
+
+Verified: [PR #170](https://github.com/cagriinan46/eye-tracker/pull/170) was
+**MERGED** into `main` at 2026-11-30T21:39:12Z (00:39 +03:00) as squash
+`1cd1d77`. That was before session A. These later commits on the branch did
+not reach `main`:
+- Amendment 1;
+- the `EXPRESSIONS` fix;
+- the recorder metadata fix;
+- RESULTS.md and their log entries.
+
+`main` equals the branch at `70a448f`. `main` was linked with `-s ours`, which
+leaves the tree unchanged, and a new PR carries the remaining commits.
+
 ## 2026-12-01 14:47 +03:00 — Issue #160: nose tip fixed as the head pointer; Settings switch removed
 
 After trying Burun ucu live, Fatih decided: "burun iyi". The cursor is
@@ -2300,3 +2402,19 @@ errors. The constant sat between imports in `runtime.py`, and the check's exit
 code was lost by piping it into `tail`. The constant now follows the imports.
 `ruff check .` and `ruff format --check .` exit 0; pytest 1068 passed, 16
 failed (the SVR tests that need scikit-learn).
+
+## 2026-12-01 14:55 +03:00 — merge record: PR #171; doc conflicts resolved
+
+Verified: [PR #171](https://github.com/cagriinan46/eye-tracker/pull/171) is
+**MERGED** into `main` (2026-12-01T11:38:46Z eb074c5): the wink rewind guard and the diagnostics.
+PRs #172 (this branch) and #173 conflicted with it only in WORK_LOG and
+CURRENT_STATE, because each appended entries. `main` was merged into both
+with a normal merge, keeping every entry in time order. No code conflicted.
+
+## 2026-12-01 15:00 +03:00 — merge record: PR #172
+
+Verified: [PR #172](https://github.com/cagriinan46/eye-tracker/pull/172) is
+**MERGED** into `main` (2026-12-01T11:51:19Z e0733de): the #169 Amendment 1, the RESULTS
+(preregistered FAIL) and the recorder fix. PR #173 then conflicted only in
+WORK_LOG and CURRENT_STATE. `main` was merged in, and the entries of both
+branches were ordered by time.

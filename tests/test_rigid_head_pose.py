@@ -117,7 +117,7 @@ def test_rigid_pose_passes_when_only_flexible_landmarks_move() -> None:
     summary = analysis.summarize(synthetic(mp_bias=3.0))
     mp, rigid = summary["signals"]["MP"], summary["signals"]["RIGID"]
     assert mp["calibration_rms_px"] < 5 and rigid["calibration_rms_px"] < 5
-    assert mp["pooled_events"] == rigid["pooled_events"] == 60
+    assert mp["pooled_events"] == rigid["pooled_events"] == 30  # winks: 2 x 3 x 5 poses
     assert mp["pooled_shift_px"] > 50  # 3 degrees of pitch bias
     assert rigid["pooled_shift_px"] < 0.5 * mp["pooled_shift_px"]
     assert analysis.session_verdict(summary) == "PASS"

@@ -52,7 +52,6 @@ function appearance(p){
   $('motionToggle').setAttribute('aria-checked',String(p.reduced_motion));
   $('suggestToggle').setAttribute('aria-checked',String(p.word_suggestions!==false));
   $('checkToggle').setAttribute('aria-checked',String(p.calibration_check===true));
-  for(const el of document.querySelectorAll('[data-head-signal]'))el.setAttribute('aria-pressed',String(el.dataset.headSignal===(p.head_signal||'ray')));
   for(const el of document.querySelectorAll('[data-magnet]'))el.setAttribute('aria-pressed',String(el.dataset.magnet===(p.magnet_strength||'medium')));
   $('faceHoldToggle').setAttribute('aria-checked',String(p.face_hold!==false));
   $('browserToggle').setAttribute('aria-checked',String(p.browser_fields!==false));
@@ -276,7 +275,6 @@ $('practiceSetup').onclick=()=>navigate('calibration');
 for(const el of document.querySelectorAll('[data-theme-choice]'))el.onclick=()=>saveAppearance({theme:el.dataset.themeChoice});
 $('motionToggle').onclick=()=>saveAppearance({reduced_motion:!state?.preferences?.reduced_motion});
 $('checkToggle').onclick=()=>saveAppearance({calibration_check:!state?.preferences?.calibration_check});
-for(const el of document.querySelectorAll('[data-head-signal]'))el.onclick=()=>saveAppearance({head_signal:el.dataset.headSignal});
 for(const el of document.querySelectorAll('[data-magnet]'))el.onclick=()=>saveAppearance({magnet_strength:el.dataset.magnet});
 $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.face_hold===false});
 $('browserToggle').onclick=()=>saveAppearance({browser_fields:state?.preferences?.browser_fields===false});

@@ -300,14 +300,15 @@ def test_nose_signal_uses_the_controlling_face_nose_tip() -> None:
         desktop.HeadLandmarks(signal="chin")
 
 
-def test_head_signal_preference_reaches_the_worker(tmp_path, monkeypatch) -> None:
+def test_head_mode_uses_the_nose_tip_and_the_old_setting_is_ignored(tmp_path, monkeypatch) -> None:
     import experiments.unigaze.desktop_worker as worker
-    from experiments.desktop_demo import preferences
+    from experiments.desktop_demo import preferences, runtime
 
-    assert preferences.DEFAULTS["head_signal"] == "ray"
-    assert preferences.validated({"head_signal": "nose"})["head_signal"] == "nose"
-    with pytest.raises(ValueError, match="imleç kaynağı"):
-        preferences.validated({"head_signal": "eyes"})
+    assert runtime.HEAD_POINTER_SIGNAL == "nose"
+    assert "head_signal" not in preferences.DEFAULTS
+    saved = tmp_path / "old.json"
+    saved.write_text('{"head_signal": "ray", "theme": "dark"}')  # from the short-lived switch
+    assert preferences.load(saved)["theme"] == "dark"
 
     def fake_engine_init(self, camera_index):
         self.metadata = {"limitations": []}
@@ -330,7 +331,6 @@ def test_head_signal_preference_reaches_the_worker(tmp_path, monkeypatch) -> Non
 
     monkeypatch.setattr(unigaze_model, "CameraModel", fake_model)
     api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=tmp_path / "p.json")
-    assert api.command("preferences", {"head_signal": "nose"})["ok"]
     try:
         api._run()
     except Stop:

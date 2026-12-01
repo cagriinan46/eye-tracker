@@ -26,7 +26,6 @@ DEFAULTS = {
     "scroll_stop": "long_blink",
     "calibration_check": False,
     "magnet_strength": "medium",
-    "head_signal": "ray",
     "face_hold": True,
     "browser_fields": True,
     "wink_sensitivity": "medium",
@@ -73,6 +72,8 @@ def validated(values):
         if type(magnet) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
         values.setdefault("magnet_strength", "medium" if magnet else "off")
+    # The head-pointer choice left Settings (Fatih, 2026-12-01: nose tip for now).
+    values.pop("head_signal", None)
     if set(values) - DEFAULTS.keys():
         raise ValueError("Geçersiz görünüm ayarı.")
     for key in GESTURE_KEYS:
@@ -96,8 +97,6 @@ def validated(values):
     for key in ("calibration_check", "face_hold", "browser_fields", *ENABLED_KEYS):
         if type(result[key]) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
-    if result["head_signal"] not in ("ray", "nose"):
-        raise ValueError("Geçersiz imleç kaynağı.")
     if result["magnet_strength"] not in MAGNET_STRENGTHS:
         raise ValueError("Geçersiz mıknatıs gücü.")
     if result["scroll_stop"] not in SCROLL_STOPS:

@@ -2229,3 +2229,18 @@ Fatih approved adding a nose-tip pointer after the #169 exploratory result.
 **Not done:** no live run.
 
 Published as [PR #173](https://github.com/cagriinan46/eye-tracker/pull/173) (OPEN, UNMERGED; base `main`), commit `e102c63`.
+
+## 2026-12-01 14:50 +03:00 — Issue #160: nose tip fixed as the head pointer; Settings switch removed
+
+After trying Burun ucu live, Fatih decided: "burun iyi". The cursor is
+controlled with the nose for now, and he will say if it should change back. He
+asked to remove the switch from Settings.
+
+**Changes (same branch, PR #173):**
+- `runtime.HEAD_POINTER_SIGNAL = "nose"` is passed to the worker at camera
+  start. `ray` is still supported by the worker and restores the #156 head
+  pose.
+- The `head_signal` preference and the Settings section are removed. A saved
+  `head_signal` from the short-lived switch is ignored on load.
+- Tests: head mode passes `nose`, and an old saved `head_signal` loads
+  without error.

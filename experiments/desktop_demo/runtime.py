@@ -11,6 +11,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import perf, preferences
+
+# Head mode drives the cursor with the nose tip (Fatih's decision, 2026-12-01,
+# after #169: about half the wink shift of RAY). "ray" restores the #156 head pose.
+HEAD_POINTER_SIGNAL = "nose"
 from .keyboard import Suggester
 from .protocol import Session
 
@@ -485,8 +489,7 @@ class DesktopAPI:
                     else {}
                 )
                 if self._model_name == "head":
-                    # Applies from this camera start; calibration is per start.
-                    options["head_signal"] = self._preferences["head_signal"]
+                    options["head_signal"] = HEAD_POINTER_SIGNAL
                 model = CameraModel(self._camera_index, stop_event=self._stop, **options)
             with self._lock:
                 if self._stop.is_set():

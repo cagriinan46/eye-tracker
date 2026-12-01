@@ -406,6 +406,7 @@ def native_rail(monkeypatch):
         lambda: None,
         SimpleNamespace(stow=lambda: None),
         recentre=lambda: True,
+        switch_workspace=lambda: True,
     )
 
 
@@ -436,6 +437,7 @@ def test_open_rail_stays_open_until_closed_or_a_command_is_selected(native_rail)
         "calibrate",
         "recentre",
         "settings",
+        "switch_workspace",
         "pause",
     ]
     for stamp in (0.0, 2.0, 4.0, 20.0):
@@ -880,3 +882,46 @@ def test_explicit_click_cancels_pending_head_rail_dwell():
 
     assert clicks == [("left", (120, 100))]
     assert toolbar.active_mode is None
+
+
+def test_workspace_button_closes_rail_and_opens_mission_control(native_rail):
+    toolbar = native_rail
+    toolbar.reduced_motion = lambda: True
+    calls = []
+    toolbar.switch_workspace = lambda: calls.append("mission") or True
+    toolbar.command("menu")
+    assert list(toolbar.rail_rects)[-2:] == ["switch_workspace", "pause"]
+    toolbar.command("switch_workspace")
+    assert calls == ["mission"]
+    assert not toolbar.rail_expanded and not toolbar.paused
+    toolbar.command("pause")
+    toolbar.command("switch_workspace")
+    assert calls == ["mission"]
+
+
+def test_macos_window_handoff_hides_settings_and_can_restore_window(monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    calls = []
+    desktop = module.MacOSDesktop.__new__(module.MacOSDesktop)
+    desktop.window = SimpleNamespace(
+        native=SimpleNamespace(
+            orderOut_=lambda sender: calls.append("hide"),
+            makeKeyAndOrderFront_=lambda sender: calls.append("show"),
+        )
+    )
+    desktop.api = SimpleNamespace(request_native_page=lambda page: calls.append(page))
+    monkeypatch.setattr(
+        module.UI,
+        "NSApplication",
+        SimpleNamespace(
+            sharedApplication=lambda: SimpleNamespace(
+                activateIgnoringOtherApps_=lambda active: calls.append("activate")
+            )
+        ),
+    )
+    desktop.handoff_to_desktop()
+    assert desktop.window_hidden_for_desktop
+    desktop.native_page("settings")
+    assert not desktop.window_hidden_for_desktop
+    desktop.handoff_to_desktop()
+    assert calls == ["hide", "settings", "show", "activate", "hide"]

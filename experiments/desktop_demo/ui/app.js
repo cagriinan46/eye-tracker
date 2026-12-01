@@ -146,6 +146,7 @@ function renderCamera(s){
     $(id).textContent=s.desktop_active?'Masaüstü kontrolünü bitir':'Masaüstünü kontrol et';
   }
   $('desktopHome').className=ready&&s.can_demo?'primary':'quiet';
+  $('settingsDesktopActions').hidden=!(ready&&s.can_demo&&s.desktop_active&&s.desktop_available);
   $('stepCamera').className=ready?'done':'current';
   $('stepCalibration').className=ready?(s.can_demo?'done':'current'):'';
   $('stepDesktop').className=ready&&s.can_demo?'current':'';
@@ -372,6 +373,7 @@ const calibrationVariant=()=>state?.model_name==='mgaze'?'standard':'quick';
 const calibrate=()=>act('calibrate',{geometry:geometry(),variant:calibrationVariant()});
 for(const id of ['calibrate','recalibrateReady','recalibrateResult'])$(id).onclick=calibrate;
 for(const id of ['desktopHome','desktopReady','desktopResult'])$(id).onclick=()=>act(state?.desktop_active?'desktop_stop':'desktop_start');
+$('returnDesktop').onclick=()=>act('desktop_start');
 for(const id of ['startDemo','again'])$(id).onclick=()=>act('demo');
 for(const id of ['homeDemo','homeReady','homeResult'])$(id).onclick=()=>navigate('home');
 for(const el of document.querySelectorAll('[data-page]'))el.onclick=()=>navigate(el.dataset.page);

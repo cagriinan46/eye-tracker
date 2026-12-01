@@ -27,6 +27,7 @@ from .macos_theme import palette_for
 logger = logging.getLogger(__name__)
 
 RECENTRE = ("recentre", "Kafa ortala", "dot.viewfinder")
+WORKSPACE_SWITCH = ("switch_workspace", "Mission Control", "rectangle.3.group")
 COMMANDS = (
     ("left", "Sol tık", "cursorarrow.click"),
     ("right", "Sağ tık", "contextualmenu.and.cursorarrow"),
@@ -37,6 +38,7 @@ COMMANDS = (
     ("calibrate", "Kalibrasyon", "viewfinder"),
     RECENTRE,
     ("settings", "Ayarlar", "gearshape"),
+    WORKSPACE_SWITCH,
     ("pause", "Duraklat", "pause.fill"),
 )
 DIRECTIONS = (
@@ -183,6 +185,7 @@ class Toolbar:
         theme=lambda: "lavender",
         reduced_motion=lambda: False,
         mouth_scroll=lambda: False,
+        switch_workspace=None,
     ):
         self.scroll_stop_hint = scroll_stop_hint
         self.mouth_scroll = mouth_scroll
@@ -192,7 +195,9 @@ class Toolbar:
         # Issue #160: head-cursor extras. ``recentre`` asks the model to recentre.
         self.recentre = recentre
         self.head_mode = head_mode
-        self.commands = tuple(item for item in COMMANDS if item != RECENTRE or recentre is not None)
+        self.switch_workspace = switch_workspace
+        optional = {RECENTRE: recentre, WORKSPACE_SWITCH: switch_workspace}
+        self.commands = tuple(item for item in COMMANDS if optional.get(item, True) is not None)
         self.recentre_at = self.reveal_after = self.head_scroll = None
         self.head_scroll_pending = self.face_holding = False
         self.on_rail = self.rail_expanded = False
@@ -959,6 +964,12 @@ class Toolbar:
             self.scroll(key.removeprefix("scroll-"), 108)
         elif key == "calibrate":
             self.recalibrate()
+        elif key == "switch_workspace" and self.switch_workspace is not None:
+            self.cancel_mode()
+            self.keyboard.stow()
+            self.hide()
+            if not self.switch_workspace():
+                self.show_hint("Mission Control açılamadı.")
         elif key == "settings":
             self.cancel_mode()
             self.hide()

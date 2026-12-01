@@ -44,6 +44,7 @@ class DesktopAPI:
         self._active_model = None
         self._pointer_captured = 0
         self._desktop_active = False
+        self._desktop_handoff = False
         self._desktop_frame = (0, None, None, None, None)
         self._native_page = None
         self._desktop_error = None
@@ -93,6 +94,12 @@ class DesktopAPI:
     def desktop_running(self):
         with self._lock:
             return self._desktop_active
+
+    def take_desktop_handoff(self):
+        with self._lock:
+            requested = self._desktop_active and self._desktop_handoff
+            self._desktop_handoff = False
+            return requested
 
     def desktop_sample(self):
         if not self._lock.acquire(blocking=False):
@@ -171,6 +178,7 @@ class DesktopAPI:
             if page == "calibration":
                 self._desktop_active = False
                 self._reset_filter = True
+            self._desktop_handoff = False
             self._native_page = page
 
     def keyboard_size(self):
@@ -271,6 +279,7 @@ class DesktopAPI:
                     self._desktop_frame = (0, None, None, None, None)
                     self._desktop_error = None
                     self._desktop_active = True
+                    self._desktop_handoff = True
                 elif action == "desktop_stop":
                     self._desktop_active = False
                 elif action == "recentre":

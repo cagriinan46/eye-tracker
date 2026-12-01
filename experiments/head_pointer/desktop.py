@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from experiments.head_pointer.pointer import OneEuroFilter2D
-from experiments.head_pointer.signals import ray_signal
+from experiments.head_pointer.signals import NOSE_TIP, ray_signal
 from experiments.head_pointer_tuning.protocol import BY_NAME
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,6 +19,9 @@ DEFAULT_MODEL = ROOT / ".venv/models/face_landmarker.task"
 # closure code: corner, upper outer, upper inner, corner, lower inner, lower outer.
 EYE_INDICES = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))
 FILTER = BY_NAME["STEADY"]  # Issue #158 frozen-rule outcome
+# Head-cursor signals (Issue #160): RAY is the #156 winner; NOSE (nose-tip image
+# position) shifted about half as much during winks in the #169 sessions.
+HEAD_SIGNALS = ("ray", "nose")
 NOMINAL_PIXELS = 1500.0  # One Euro constants are in pixels; normalized points are scaled
 
 
@@ -52,12 +55,17 @@ def eye_opening(eyes) -> list[float] | None:
 class HeadLandmarks:
     """MediaPipe Face Landmarker (VIDEO mode) with the transformation matrix."""
 
-    def __init__(self, model_path: Path = DEFAULT_MODEL, blendshapes: bool = False) -> None:
+    def __init__(
+        self, model_path: Path = DEFAULT_MODEL, blendshapes: bool = False, signal: str = "ray"
+    ) -> None:
         """``blendshapes``: also produce the face-gesture scores (one landmarker per frame).
 
         Then up to two faces are found, and both the head signal and the gesture
-        scores come from the controlling (largest) face only.
+        scores come from the controlling (largest) face only. ``signal`` is the
+        pointer feature: ``"ray"`` (head forward axis) or ``"nose"`` (nose tip).
         """
+        if signal not in HEAD_SIGNALS:
+            raise ValueError(f"Unknown head signal: {signal}")
         import cv2
         import mediapipe
 
@@ -75,9 +83,10 @@ class HeadLandmarks:
         self.detector = vision.FaceLandmarker.create_from_options(options)
         self.last_ms = -1
         self.blendshapes = blendshapes
+        self.signal = signal
         self.last_blendshapes = None  # (captured_ns, face_blendshapes) of the last frame
         self.provenance = dict(
-            signal="RAY (Issue #156)",
+            signal="RAY (Issue #156)" if signal == "ray" else "NOSE (Issue #169 exploratory)",
             mediapipe=mediapipe.__version__,
             face_model=str(Path(model_path).name),
             blendshapes=blendshapes,
@@ -101,6 +110,9 @@ class HeadLandmarks:
             self.last_blendshapes = (captured_ns, [shapes[index]])
         landmarks = result.face_landmarks[index]
         eyes = [[[landmarks[i].x * width, landmarks[i].y * height] for i in e] for e in EYE_INDICES]
+        if self.signal == "nose":
+            tip = landmarks[NOSE_TIP]
+            return [float(tip.x), float(tip.y)], eyes, "valid"
         matrices = result.facial_transformation_matrixes or []
         ray = ray_signal(matrices[index]) if len(matrices) > index else None
         if ray is None:

@@ -484,6 +484,9 @@ class DesktopAPI:
                     if self._model_name in ("mpiifacegaze", "head")
                     else {}
                 )
+                if self._model_name == "head":
+                    # Applies from this camera start; calibration is per start.
+                    options["head_signal"] = self._preferences["head_signal"]
                 model = CameraModel(self._camera_index, stop_event=self._stop, **options)
             with self._lock:
                 if self._stop.is_set():

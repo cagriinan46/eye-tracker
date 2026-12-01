@@ -544,6 +544,21 @@ are unmeasured. Windows is not supported.
     chosen in all 4 layouts.
   - `EYE_TRACKER_DUAL_MEDIAPIPE=1` restores the two separate landmarkers.
     Gaze models are unchanged.
+- **Nose-tip pointer option (Fatih, 2026-12-01):** Settings → "Kafa imleci
+  kaynağı" chooses Kafa yönü (RAY, default) or Burun ucu (`head_signal`:
+  `ray` / `nose`).
+  - Burun ucu feeds the nose tip's image position (landmark 1) of the
+    controlling face into the same app calibration, Ridge mapping, One Euro
+    filter and recentring.
+  - The choice is read when the camera starts and recorded in the session
+    metadata (`pointer_signal`). Calibration belongs to one camera start, so a
+    change applies after restarting the camera and calibrating again.
+  - Why: in the #169 sessions the nose tip shifted about half as much as the
+    head pose during winks (4–5 % against 10–12 % of the left–right span).
+    That evidence is exploratory and was not preregistered.
+  - Costs: the nose tip also follows sideways body movement. In #156 it was
+    the slowest of three passing pointers (median 4.11 s against 3.79 s for
+    RAY).
 - **Magnet strength (Fatih's report, 2026-12-01):** in Brave the desktop magnet
   pulled the cursor from the tab strip onto the address bar, so tabs could not
   be selected. The magnet pulls to a verified control's centre once the

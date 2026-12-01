@@ -2200,3 +2200,30 @@ commit is new to #170's history, so Git saw the same documentation edits twice.
 `main` was merged into `experiment/169-rigid-head-pose` with `-s ours`, which
 leaves the tree unchanged. #170 is the last stacked branch; new branches will
 start from an updated `main` after the previous PR merges.
+
+## 2026-12-01 14:26 +03:00 — Issue #160: nose-tip pointer option for head mode
+
+Fatih approved adding a nose-tip pointer after the #169 exploratory result.
+
+**Changes (branch `feature/160-nose-pointer`, from `main`):**
+- `head_signal` preference: `ray` (default) or `nose`. Settings → "Kafa imleci
+  kaynağı" offers Kafa yönü / Burun ucu, with a note on body movement and
+  recalibration.
+- `HeadLandmarks(signal=...)`: `nose` returns the controlling face's landmark 1
+  (x, y) as the 2D feature. Everything downstream is unchanged: Ridge, One
+  Euro, recentring, gestures and blendshapes.
+- The runtime passes the preference to `CameraModel(head_signal=...)` at camera
+  start. It reaches the worker as the 5th argument to
+  `HeadEngine(signal=...)`. The metadata records `pointer_signal`.
+- A change takes effect at the next camera start and calibration. Calibration
+  is per camera start anyway.
+
+**Checks:**
+- Tests: the controlling face's nose tip is used; an unknown signal is
+  rejected; the preference reaches the worker.
+- Real-MediaPipe smoke test on matplotlib's sample portrait: both signals are
+  valid and the gesture blendshapes still come from one face.
+- pytest 1065 passed, 16 failed (the SVR tests that need scikit-learn); ruff
+  check and format pass; `git diff --check` clean.
+
+**Not done:** no live run.

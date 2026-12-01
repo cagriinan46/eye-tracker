@@ -20,7 +20,7 @@ from experiments.unigaze.wire import receive, send
 
 
 class CameraModel:
-    def __init__(self, camera_index=None, stop_event=None, model_name="unigaze"):
+    def __init__(self, camera_index=None, stop_event=None, model_name="unigaze", head_signal="ray"):
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self.sock = self.worker = None
         self.preview_sock = None
@@ -66,6 +66,7 @@ class CameraModel:
                         str(camera_index),
                         str(preview_child.fileno()),
                         model_name,
+                        head_signal,
                     ],
                     pass_fds=(child.fileno(), preview_child.fileno()),
                     start_new_session=True,

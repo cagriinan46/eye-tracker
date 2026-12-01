@@ -25,15 +25,16 @@ from .macos_keyboard import attribute
 
 logger = logging.getLogger(__name__)
 
+RECENTRE = ("recentre", "Kafa ortala", "dot.viewfinder")
 COMMANDS = (
     ("left", "Sol tık", "cursorarrow.click"),
     ("right", "Sağ tık", "contextualmenu.and.cursorarrow"),
-    ("precise", "Hassas imleç", "scope"),
     ("scroll", "Kaydır", "arrow.up.and.down"),
+    ("precise", "Hassas imleç", "scope"),
     ("keyboard", "Klavye", "keyboard"),
     ("dictation", "Türkçe dikte", "mic"),
-    ("dock", "Dock", "dock.rectangle"),
     ("calibrate", "Kalibrasyon", "viewfinder"),
+    RECENTRE,
     ("settings", "Ayarlar", "gearshape"),
     ("pause", "Duraklat", "pause.fill"),
 )
@@ -45,10 +46,24 @@ DIRECTIONS = (
 )
 VECTORS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 BACK = ("back", "Geri", "chevron.left")
-RAIL_COLLAPSE_SECONDS = 3.0
-RAIL_OPEN_DWELL = 1.2  # the open menu closes after the cursor stays away this long
-RECENTRE = ("recentre", "Kafa ortala", "dot.viewfinder")
-RECENTRE_DELAY_SECONDS = 1.5  # time to turn the head back from the rail before recentring
+RAIL_EDGE_DWELL = 0.40
+RAIL_OPEN_DWELL = 1.2
+RAIL_SLIDE_SECONDS = 0.24
+RAIL_HANDLE_WIDTH = 38
+RAIL_COLUMN_WIDTH = 145
+RAIL_RESUME_WIDTH = 110
+RAIL_HANDLE_HEIGHT = 58
+RAIL_THEMES = {
+    "lavender": (0x15131B, 0x211D2B, 0x342A46, 0xC6B0EF),
+    "sunflower": (0x191611, 0x29231A, 0x3D321B, 0xEFC962),
+    "sage": (0x141917, 0x202A25, 0x2B3E31, 0xACD3B9),
+    "dark": (0x101318, 0x191F29, 0x283346, 0xAAB9D2),
+    "atlas": (0x10191F, 0x192A33, 0x213A47, 0x64B8DA),
+    "copper": (0x1A1513, 0x2B221E, 0x433024, 0xE6A077),
+    "ocean": (0x101B1B, 0x192C2C, 0x203E3B, 0x57C9BD),
+    "plum": (0x1B151B, 0x2B212C, 0x412B3E, 0xD492BC),
+}
+RECENTRE_DELAY_SECONDS = 2.5  # allow time to turn back from the rail
 REVEAL_KEYBOARD_AFTER_SECONDS = 0.35  # let the clicked app move focus first
 SCROLL_STOP_HINTS = {
     "long_blink": "gözlerini kapalı tut",
@@ -64,6 +79,10 @@ WIDTH = 340
 
 def color(red, green, blue, alpha=1.0):
     return UI.NSColor.colorWithSRGBRed_green_blue_alpha_(red, green, blue, alpha)
+
+
+def hex_color(value):
+    return color(*(((value >> shift) & 0xFF) / 255 for shift in (16, 8, 0)))
 
 
 class BarItem(UI.NSObject):
@@ -175,17 +194,24 @@ class Toolbar:
         recentre=None,
         head_mode=False,
         scroll_stop_hint=lambda: SCROLL_STOP_HINTS["long_blink"],
+        theme=lambda: "lavender",
+        reduced_motion=lambda: False,
+        mouth_scroll=lambda: False,
     ):
         self.scroll_stop_hint = scroll_stop_hint
+        self.mouth_scroll = mouth_scroll
+        self.theme = theme
+        self.reduced_motion = reduced_motion
         self.width, self.height = size
         # Issue #160: head-cursor extras. ``recentre`` asks the model to recentre.
         self.recentre = recentre
         self.head_mode = head_mode
-        self.commands = COMMANDS + ((RECENTRE,) if recentre is not None else ())
+        self.commands = tuple(item for item in COMMANDS if item != RECENTRE or recentre is not None)
         self.recentre_at = self.reveal_after = self.head_scroll = None
         self.head_scroll_pending = self.face_holding = False
         self.on_rail = self.rail_expanded = False
-        self.rail_left_at = None
+        self.rail_require_exit = False
+        self.rail_slide = None
         self.recalibrate = recalibrate
         self.open_settings = open_settings
         self.scroll_multiplier = 1
@@ -207,7 +233,7 @@ class Toolbar:
         self.delegate = BarItem.alloc().init()
         self.delegate.callback = self.command
         self.dwell = RegionDwell(seconds=0.88)
-        self.rail_dwell = RegionDwell(seconds=0.72)
+        self.rail_dwell = RegionDwell(seconds=RAIL_EDGE_DWELL)
         self.direction = HeldDirection()
         self.key_dwell = RegionDwell(seconds=1.0)
         self.confirm = Confirmation()
@@ -244,7 +270,7 @@ class Toolbar:
         view.layer().setBackgroundColor_(fill.CGColor())
         return view
 
-    def button(self, key, title, icon, rect, app_icon=None):
+    def button(self, key, title, icon, rect, app_icon=None, *, rail=False):
         button = UI.NSButton.buttonWithTitle_target_action_(title, self.delegate, "press:")
         button.setIdentifier_(key)
         button.setBordered_(False)
@@ -253,7 +279,9 @@ class Toolbar:
         button.setWantsLayer_(True)
         button.layer().setBackgroundColor_(self.card.CGColor())
         button.layer().setCornerRadius_(13)
-        button.setFont_(UI.NSFont.systemFontOfSize_weight_(15, UI.NSFontWeightSemibold))
+        button.setFont_(
+            UI.NSFont.systemFontOfSize_weight_(13 if rail else 15, UI.NSFontWeightSemibold)
+        )
         button.setContentTintColor_(self.ink)
         button.setAttributedTitle_(
             UI.NSAttributedString.alloc().initWithString_attributes_(
@@ -269,12 +297,13 @@ class Toolbar:
             image = UI.NSImage.imageWithSystemSymbolName_accessibilityDescription_(icon, title)
             if image:
                 config = UI.NSImageSymbolConfiguration.configurationWithPointSize_weight_(
-                    23, UI.NSFontWeightMedium
+                    16 if rail else 23, UI.NSFontWeightMedium
                 )
                 image = image.imageWithSymbolConfiguration_(config)
         if image:
             button.setImage_(image)
-            button.setImagePosition_(UI.NSImageAbove if title else UI.NSImageOnly)
+            position = UI.NSImageLeft if rail else UI.NSImageAbove
+            button.setImagePosition_(position if title else UI.NSImageOnly)
         return button
 
     def label(self, parent, title, rect, size, ink, weight=UI.NSFontWeightRegular):
@@ -285,85 +314,191 @@ class Toolbar:
         parent.addSubview_(label)
         return label
 
-    def render_rail(self):
-        """Issue #160: one "Menü" button that opens the two-column icon tiles."""
+    @property
+    def rail_width(self):
         if self.paused:
-            items = [("pause", "Devam et", "play.fill")]
-        elif self.rail_expanded:
-            items = [("menu", "Kapat", "xmark"), *self.commands]
-        else:
-            items = [("menu", "Menü", "square.grid.2x2.fill")]
-        expanded = len(items) > 1
-        gap = 7
+            return RAIL_RESUME_WIDTH
+        return RAIL_HANDLE_WIDTH + (RAIL_COLUMN_WIDTH if self.rail_expanded else 0)
+
+    def render_rail(self, width=None):
+        width = self.rail_width if width is None else width
+        height = RAIL_HANDLE_HEIGHT
+        expanded = self.rail_expanded and not self.paused
         if expanded:
-            rows = math.ceil(len(items) / 2)
-            tile = math.floor(min(90, (self.height - 105) / rows))
-            width = 2 * tile + gap + 18
-            height = rows * (tile + gap) + 11
-        else:
-            tile = 72
-            width = height = tile + 18
-        view = self.surface((width, height), color(0.07, 0.09, 0.13, 0.96), 23)
-        view.layer().setBorderWidth_(1)
-        view.layer().setBorderColor_(self.hover_card.CGColor())
-        self.rail_origin = (self.width - width - 10, round((self.height - height) / 2))
-        self.rail_size = (width, height)
+            gap, pad = 5, 7
+            rows = len(self.commands)
+            tile_height = min(48, (self.height - 2 * pad + gap) // rows - gap)
+            height = rows * (tile_height + gap) - gap + 2 * pad
+
+        self.rail_view = self.surface((width, height), self.background, 14)
+        self.rail_view.layer().setMasksToBounds_(True)
+        self.rail_view.layer().setBorderWidth_(1)
+        self.rail_column = UI.NSView.alloc().initWithFrame_(((0, 0), (0, height)))
+        self.rail_column.setWantsLayer_(True)
+        self.rail_column.layer().setMasksToBounds_(True)
+        self.rail_view.addSubview_(self.rail_column)
         self.rail_items = {}
         self.rail_rects = {}
         self.rail_hover = None
-        self.rail_progress = self.surface((0, 4), self.accent, 2)
-        for i, (key, label, icon) in enumerate(items):
-            if expanded:
-                y, x = divmod(i, 2)
-                rect = ((9 + x * (tile + gap), height - 9 - tile - y * (tile + gap)), (tile, tile))
-                button = self.button(key, "", icon, rect)
-            else:
-                rect = ((9, 9), (tile, tile))
-                button = self.button(key, "", icon, rect)
-                button.layer().setCornerRadius_(18)
-                button.layer().setBackgroundColor_(self.hover_card.CGColor())
-            button.setAccessibilityLabel_(label)
-            button.setToolTip_(label)
-            view.addSubview_(button)
-            self.rail_items[key] = (rect, button)
-            self.rail_rects[key] = rect
-        view.addSubview_(self.rail_progress)
-        self.rail.setContentView_(view)
-        self.rail.setFrame_display_((self.rail_origin, self.rail_size), False)
+        self.rail_progress = self.surface((0, 3), self.accent, 1.5)
+        self.rail_progress.setHidden_(True)
+
+        if self.paused:
+            key, label, icon = "pause", "Devam et", "play.fill"
+        elif expanded:
+            key, label, icon = "menu", "Komutları kapat", "chevron.right"
+        else:
+            key, label, icon = "menu", "Komutları aç", "chevron.left"
+        rect = ((0, 0), (width, RAIL_HANDLE_HEIGHT))
+        self.rail_handle = self.button(key, label if self.paused else "", icon, rect, rail=True)
+        self.rail_handle.setAccessibilityLabel_(label)
+        self.rail_handle.setToolTip_(label)
+        self.rail_view.addSubview_(self.rail_handle)
+        self.rail_items[key] = self.rail_handle
+        self.rail_rects[key] = rect
+
+        if expanded:
+            for i, (key, label, icon) in enumerate(self.commands):
+                y = height - pad - tile_height - i * (tile_height + gap)
+                rect = ((pad, y), (RAIL_COLUMN_WIDTH - 2 * pad, tile_height))
+                button = self.button(key, label, icon, rect, rail=True)
+                button.setToolTip_(label)
+                self.rail_column.addSubview_(button)
+                self.rail_items[key] = button
+                self.rail_rects[key] = rect
+
+        self.rail_view.addSubview_(self.rail_progress)
+        self.rail_theme = None
+        self.apply_rail_theme()
+        self.rail.setContentView_(self.rail_view)
+        self.rail_height = height
+        self.position_rail(width)
         self.rail.orderFrontRegardless()
 
-    def set_rail_expanded(self, expanded):
+    def position_rail(self, width):
+        height = self.rail_height
+        self.rail_origin = (self.width - width, round((self.height - height) / 2))
+        self.rail_size = (width, height)
+        handle_width = RAIL_RESUME_WIDTH if self.paused else RAIL_HANDLE_WIDTH
+        handle_x = width - handle_width
+        handle_y = (height - RAIL_HANDLE_HEIGHT) / 2
+        handle_rect = ((handle_x, handle_y), (handle_width, RAIL_HANDLE_HEIGHT))
+        self.rail_handle.setFrame_(handle_rect)
+        self.rail_rects[str(self.rail_handle.identifier())] = handle_rect
+        self.rail_column.setFrame_(((0, 0), (handle_x, height)))
+        self.rail.setFrame_display_((self.rail_origin, self.rail_size), False)
+        self.rail_view.setFrameSize_(self.rail_size)
+
+    def apply_rail_theme(self):
+        theme = self.theme()
+        if theme == self.rail_theme:
+            return
+        self.rail_theme = theme
+        background, self.rail_card, self.rail_selected, accent = map(
+            hex_color, RAIL_THEMES.get(theme, RAIL_THEMES["lavender"])
+        )
+        self.rail_view.layer().setBackgroundColor_(background.CGColor())
+        self.rail_view.layer().setBorderColor_(self.rail_selected.CGColor())
+        self.rail_progress.layer().setBackgroundColor_(accent.CGColor())
+        for key, button in self.rail_items.items():
+            button.setContentTintColor_(accent)
+            fill = self.rail_selected if key == self.rail_hover else self.rail_card
+            button.layer().setBackgroundColor_(fill.CGColor())
+
+    def set_rail_expanded(self, expanded, now=None):
         if expanded != self.rail_expanded:
+            previous_width, _ = self.rail_size
             self.rail_expanded = expanded
-            self.rail_left_at = None
-            # Fatih: choosing in the open menu was too fast at 0.72 s.
-            self.rail_dwell = RegionDwell(seconds=RAIL_OPEN_DWELL if expanded else 0.72)
+            self.rail_require_exit = True
+            self.rail_dwell = RegionDwell(seconds=RAIL_OPEN_DWELL if expanded else RAIL_EDGE_DWELL)
+            self.rail_slide = None
+            if self.reduced_motion() or previous_width == self.rail_width:
+                self.render_rail()
+                return
+            start = time.monotonic() if now is None else now
+            self.rail_slide = (start, previous_width)
+            if expanded:
+                self.render_rail(previous_width)
+            self.rail_feedback(None)
+            for button in self.rail_items.values():
+                button.setEnabled_(False)
+
+    def animate_rail(self, now):
+        if self.rail_slide is None:
+            return
+        start, initial_width = self.rail_slide
+        progress = max(0, (now - start) / RAIL_SLIDE_SECONDS)
+        if self.reduced_motion() or progress >= 1:
+            self.rail_slide = None
             self.render_rail()
+        else:
+            eased = 1 - (1 - progress) ** 3
+            width = round(initial_width + (self.rail_width - initial_width) * eased)
+            if width != self.rail_size[0]:
+                self.position_rail(width)
+
+    def update_rail(self, stamp, now, point, cursor, fresh):
+        self.animate_rail(now)
+        self.apply_rail_theme()
+        frame = (self.rail_origin, self.rail_size)
+        self.on_rail, key = self.hit_test(point, frame, self.rail_rects)
+        if self.rail_slide is not None:
+            return False
+        _, pointer_key = self.hit_test(cursor, frame, self.rail_rects)
+        if self.rail_require_exit:
+            if key == "menu" or pointer_key == "menu":
+                key = None if key == "menu" else key
+                pointer_key = None
+            elif point is not None or cursor is not None:
+                self.rail_require_exit = False
+
+        if not self.rail_expanded and pointer_key == "menu":
+            key, source = pointer_key, "cursor"
+        else:
+            source = "camera"
+        if source == "cursor" or (fresh and point is not None):
+            target = (source, key) if key is not None else None
+            fired = self.rail_dwell.update(now if source == "cursor" else stamp, target)
+        else:
+            fired = False
+            if self.rail_dwell.target == ("cursor", "menu"):
+                self.rail_dwell.reset()
+            elif point is None:
+                if self.rail_expanded or self.paused:
+                    self.rail_dwell.missing(now)
+                else:
+                    self.rail_dwell.reset()
+            key = self.rail_dwell.target[1] if self.rail_dwell.target is not None else None
+        self.rail_feedback(key)
+        if fired:
+            if key == "menu":
+                self.set_rail_expanded(not self.rail_expanded, now)
+            else:
+                self.command(key)
+        return fired
 
     def show_hint(self, text):
-        size = (260, 56)
+        size = (260, 70)
         view = self.surface(size, self.background, 14)
-        self.label(view, text, ((12, 5), (236, 46)), 14, self.ink)
+        self.label(view, text, ((12, 6), (236, 57)), 14, self.ink)
         self.hint.setContentView_(view)
         self.hint.setFrame_display_(
-            ((self.rail_origin[0] - size[0] - 12, self.rail_origin[1]), size), False
+            ((self.width - self.rail_width - size[0] - 12, (self.height - size[1]) / 2), size),
+            False,
         )
         self.hint.orderFrontRegardless()
         self.hint_until = time.monotonic() + 3
 
     def rail_feedback(self, key):
         if key != self.rail_hover:
-            if self.rail_hover in self.rail_items:
-                base = self.card if self.rail_expanded else self.hover_card
-                self.rail_items[self.rail_hover][1].layer().setBackgroundColor_(base.CGColor())
-            if key in self.rail_items:
-                hover = self.hover_card if self.rail_expanded else self.accent
-                self.rail_items[key][1].layer().setBackgroundColor_(hover.CGColor())
+            for target, fill in ((self.rail_hover, self.rail_card), (key, self.rail_selected)):
+                if target in self.rail_items:
+                    self.rail_items[target].layer().setBackgroundColor_(fill.CGColor())
             self.rail_hover = key
         if key:
-            (x, y), (width, _) = self.rail_items[key][0]
+            (x, y), (width, _) = self.rail_rects[key]
             self.rail_progress.setFrame_(
-                ((x + 8, y + 6), ((width - 16) * self.rail_dwell.progress, 4))
+                ((x + 8, y + 4), ((width - 16) * self.rail_dwell.progress, 3))
             )
         self.rail_progress.setHidden_(not key)
 
@@ -413,7 +548,7 @@ class Toolbar:
         if self.tools_ready and self.active_mode == "precise":
             frame = self.precision_frame
         else:
-            x = self.rail_origin[0] - WIDTH - 10
+            x = self.width - self.rail_width - WIDTH - 10
             origin = (max(8, x), round(max(9, (self.height - self.panel_height) / 2)))
             frame = (origin, (WIDTH, self.panel_height))
         if frame != self.last_frame:
@@ -658,7 +793,7 @@ class Toolbar:
         x, y = self.anchor
         self.precision_frame = (
             (
-                round(max(8, min(self.rail_origin[0] - width - 8, x - width / 2))),
+                round(max(8, min(self.width - self.rail_width - width - 8, x - width / 2))),
                 round(max(8, min(self.height - height - 8, self.height - y - (2 * pitch + 39)))),
             ),
             (width, height),
@@ -713,9 +848,12 @@ class Toolbar:
     def home(self):
         self.page = "home"
         self.hide()
+        self.rail_slide = None
         self.render_rail()
 
     def command(self, key):
+        if self.paused and key != "pause":
+            return
         if key == "menu":
             self.set_rail_expanded(not self.rail_expanded)
             return
@@ -725,12 +863,15 @@ class Toolbar:
             (left, bottom), (width, height) = self.rects[key]
             origin, _ = self.last_frame
             self.blocked_rect = ((origin[0] + left, origin[1] + bottom), (width, height))
-        if self.paused and key != "pause":
-            return
         if key in ("left", "right", "precise", "scroll"):
             self.start_mode(key)
         elif key == "pause":
             self.paused = not self.paused
+            self.rail_expanded = False
+            self.rail_require_exit = True
+            self.rail_dwell = RegionDwell(
+                seconds=RAIL_OPEN_DWELL if self.paused else RAIL_EDGE_DWELL
+            )
             self.cancel_mode()
             self.keyboard.stow()
             if self.paused:
@@ -790,7 +931,7 @@ class Toolbar:
         elif key == "recentre" and self.recentre is not None:
             self.cancel_mode()
             self.recentre_at = time.monotonic() + RECENTRE_DELAY_SECONDS
-            self.show_hint("Kafanı rahat, orta bir duruşa getir.\n1,5 sn sonra ortalanacak.")
+            self.show_hint("Kafanı rahat, orta bir duruşa getir.\n2,5 sn sonra ortalanacak.")
         elif key == "cancel":
             self.cancel_mode()
             self.hide()
@@ -822,10 +963,13 @@ class Toolbar:
         self.head_scroll_pending = True
         Quartz.CGWarpMouseCursorPosition(point)
         self.mark(point, "armed")
-        self.show_hint(
-            "Kaydırma: kafanı aşağı eğ: aşağı, yukarı kaldır: yukarı.\n"
-            f"Durdurmak için {self.scroll_stop_hint()}."
-        )
+        self.show_head_scroll_hint()
+
+    def show_head_scroll_hint(self):
+        stop = self.scroll_stop_hint()
+        if self.mouth_scroll():
+            stop = f"ağzını aç veya {stop}"
+        self.show_hint(f"Kafanı eğerek kaydır.\nDurdurmak için {stop}.")
 
     def toggle_keyboard(self):
         if self.keyboard.target is not None:
@@ -881,31 +1025,20 @@ class Toolbar:
         if fresh:
             self.last_stamp = stamp
 
-        on_rail, rail_key = self.hit_test(
-            point, (self.rail_origin, self.rail_size), self.rail_rects
-        )
-        self.on_rail = on_rail
-        if self.rail_expanded:
-            if on_rail:
-                self.rail_left_at = None
-            elif self.rail_left_at is None:
-                self.rail_left_at = now
-            elif now - self.rail_left_at >= RAIL_COLLAPSE_SECONDS:
-                self.set_rail_expanded(False)
-        if self.paused and rail_key != "pause":
-            rail_key = None
-        if point is None:
-            self.rail_dwell.missing(now)
-        elif fresh:
-            fired = self.rail_dwell.update(stamp, rail_key)
-            self.rail_feedback(rail_key)
-            if fired:
-                self.command(rail_key)
-                return True
-        if on_rail or self.paused:
+        cursor = None
+        if not self.paused and (not self.rail_expanded or self.rail_require_exit):
+            mouse = UI.NSEvent.mouseLocation()
+            position = (mouse.x, self.height - mouse.y)
+            # Our synthetic cursor follows the same camera samples as ``point``.
+            # Treat separately moved mouse input as its own dwell source.
+            if assisted is None or math.dist(position, assisted) > 2:
+                cursor = position
+        if self.update_rail(stamp, now, point, cursor, fresh):
+            return True
+        if self.on_rail or self.paused:
             self.direction.reset()
             self.scrolling.reset()
-            if on_rail and fresh:
+            if self.on_rail and fresh:
                 self.confirm.reset()
                 if self.active_mode in ("left", "right"):
                     self.anchor = self.aim_since = None
@@ -1041,10 +1174,7 @@ class Toolbar:
                     # Issue #160: head tilt scrolls; a long blink stops.
                     self.head_scroll = point[1]
                     self.mark(self.anchor, "armed")
-                    self.show_hint(
-                        "Kafanı aşağı eğ: aşağı, yukarı kaldır: yukarı.\n"
-                        f"Durdurmak için {self.scroll_stop_hint()}."
-                    )
+                    self.show_head_scroll_hint()
                     return True
                 self.mark(self.anchor if self.active_mode == "precise" else None, "armed")
                 self.render_tools()

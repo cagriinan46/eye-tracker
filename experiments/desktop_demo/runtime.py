@@ -149,7 +149,7 @@ class DesktopAPI:
 
     def scroll_stop(self):
         """Issue #160: the face gesture that ends head scrolling."""
-        return self._preferences["scroll_stop"]
+        return "long_blink"
 
     def wink_actions(self):
         """Issue #160: the action of each face gesture, keyed by detector event name.
@@ -294,8 +294,10 @@ class DesktopAPI:
                     if s.keyboard is not None:
                         s.keyboard.suggestions_on = self._preferences["word_suggestions"]
                 elif action == "camera":
+                    if self._camera in ("loading", "ready", "stopping"):
+                        return {"ok": True, "camera": self._camera}
                     if self._worker is not None and self._worker.is_alive():
-                        raise ValueError("Kamera zaten çalışıyor.")
+                        raise ValueError("Kamera kapanıyor. Biraz sonra tekrar dene.")
                     self._stop.clear()
                     self._camera = "loading"
                     s.calibrated = False
@@ -307,6 +309,8 @@ class DesktopAPI:
                     )
                     self._worker.start()
                 elif action == "stop_camera":
+                    if self._camera in ("off", "stopping"):
+                        return {"ok": True, "camera": self._camera}
                     self._desktop_active = False
                     try:
                         self._save("completed" if len(s.trials) == 12 else "aborted")
@@ -395,6 +399,8 @@ class DesktopAPI:
                 else:
                     raise ValueError("Bilinmeyen komut.")
                 self._perf_phase(now)
+                if action in ("camera", "stop_camera"):
+                    return {"ok": True, "camera": self._camera}
                 return {"ok": True}
         except OSError as error:
             with self._lock:
@@ -606,7 +612,9 @@ class DesktopAPI:
                     if s.phase == "fitting":
                         x, y = s.calibration_arrays()
                         self._meta["training_fit_normalized"] = model.fit(x, y)
-                        s.skip_check = not self._preferences["calibration_check"]
+                        s.skip_check = (
+                            self._model_name == "head" or not self._preferences["calibration_check"]
+                        )
                         s.fitted()
                         self._save("in_progress")
                     if len(s.trials) != self._last_saved_trials or (

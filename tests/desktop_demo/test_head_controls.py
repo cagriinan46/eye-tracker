@@ -221,8 +221,9 @@ def _toolbar():
     t.last_action_stamp = None
     t.keyboard_owned = t.on_rail = t.visible = t.tools_ready = t.paused = False
     t.center_left = False
-    t.rail_expanded, t.rail_rects, t.rail_left_at = False, {}, None
+    t.rail_expanded, t.rail_rects = False, {}
     t.rail_dwell = SimpleNamespace(reset=lambda: None)
+    t.mouth_scroll = lambda: False
     t.confirm = SimpleNamespace(phase="idle", reset=lambda: None)
     t.scrolling = t.direction = SimpleNamespace(reset=lambda: None)
     t.mark = lambda *a: None
@@ -249,13 +250,14 @@ def test_head_scroll_follows_tilt_and_long_blink_stops() -> None:
     assert not t.stop_head_scroll()
 
 
-def test_recentre_button_waits_then_recentres_and_click_reveals_keyboard() -> None:
+def test_recentre_button_waits_then_recentres_and_click_reveals_keyboard(monkeypatch) -> None:
     module, t = _toolbar()
+    monkeypatch.setattr(module.time, "monotonic", lambda: 12.0)
     calls = []
     t.recentre = lambda: calls.append("recentre") or True
     t.cancel_mode = lambda: None
     t.command("recentre")
-    assert t.recentre_at is not None and calls == []
+    assert t.recentre_at == 14.5 and calls == []
     t.pending_actions(t.recentre_at - 0.1)
     assert calls == []
     t.pending_actions(t.recentre_at + 0.01)
@@ -267,8 +269,6 @@ def test_recentre_button_waits_then_recentres_and_click_reveals_keyboard() -> No
     assert revealed == []
     t.pending_actions(5.0)
     assert revealed == [1] and t.reveal_after is None
-    assert module.RECENTRE in module.COMMANDS + (module.RECENTRE,)
-    assert module.RECENTRE not in module.COMMANDS
 
 
 def test_pointer_free_over_keyboard_rail_and_pages_but_not_when_armed() -> None:
@@ -317,14 +317,12 @@ def test_runtime_starts_app_dictation_and_inserts_the_result(tmp_path) -> None:
     api.close()
 
 
-def test_scroll_stop_preference_and_desktop_routing(tmp_path, monkeypatch) -> None:
-    assert preferences.validated({"scroll_stop": "smile"})["scroll_stop"] == "smile"
-    with pytest.raises(ValueError, match="kaydırma"):
-        preferences.validated({"scroll_stop": "nod"})
-    api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=tmp_path / "p.json")
+def test_scroll_stop_legacy_setting_and_desktop_routing(tmp_path) -> None:
+    path = tmp_path / "p.json"
+    path.write_text('{"scroll_stop": "smile"}')
+    api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=path)
     assert api.scroll_stop() == "long_blink"
-    assert api.command("preferences", {"scroll_stop": "wink_right"})["ok"]
-    assert api.scroll_stop() == "wink_right"
+    assert "scroll_stop" not in api.snapshot()["preferences"]
     api.close()
 
     desktop_module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
@@ -386,34 +384,100 @@ def test_chromium_browsers_are_asked_once_per_process(monkeypatch) -> None:
     assert calls[-1] == (("app", 41), "AXEnhancedUserInterface", False) and not web.enabled
 
 
-def test_rail_menu_expands_collapses_after_commands_and_when_left() -> None:
-    module, t = _toolbar()
-    renders = []
-    t.render_rail = lambda: renders.append(t.rail_expanded)
-    t.cancel_mode = lambda: None
-    t.recentre = lambda: True
-    t.command("menu")
-    assert t.rail_expanded and renders == [True]
-    t.rail_rects = {"recentre": None, "menu": None}
-    t.command("recentre")  # a rail command closes the menu first
-    assert not t.rail_expanded and renders == [True, False]
+@pytest.fixture
+def native_rail(monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_toolbar")
+    module.UI.NSApplication.sharedApplication()
+    monkeypatch.setattr(
+        module,
+        "nonactivating_panel",
+        lambda size: SimpleNamespace(
+            setTitle_=lambda text: None,
+            setIgnoresMouseEvents_=lambda disabled: None,
+            orderOut_=lambda sender: None,
+            setContentView_=lambda view: None,
+            setFrame_display_=lambda frame, display: None,
+            orderFrontRegardless=lambda: None,
+        ),
+    )
+    return module.Toolbar(
+        (1200, 800), lambda: None, lambda: None, SimpleNamespace(), recentre=lambda: True
+    )
+
+
+def test_collapsed_rail_opens_only_after_continuous_edge_dwell(native_rail) -> None:
+    t = native_rail
+    assert not t.rail_expanded and list(t.rail_rects) == ["menu"]
+    edge, away = (1195, 400), (1000, 400)
+    for stamp, point in ((0.0, edge), (0.2, edge), (0.3, away), (0.4, edge), (0.7, edge)):
+        t.update_rail(stamp, stamp, point, None, True)
+    assert not t.rail_expanded
+    t.update_rail(0.82, 0.82, edge, None, True)
+    assert t.rail_expanded
+
+
+def test_open_rail_stays_open_until_closed_or_a_command_is_selected(native_rail) -> None:
+    t = native_rail
+    t.reduced_motion = lambda: True
     t.command("menu")
     assert t.rail_expanded
-    for now, on_rail in ((10.0, False), (12.0, False), (12.5, True), (13.0, False)):
-        t.on_rail = on_rail
-        if t.rail_expanded:  # same rule as Toolbar.tick
-            if on_rail:
-                t.rail_left_at = None
-            elif t.rail_left_at is None:
-                t.rail_left_at = now
-            elif now - t.rail_left_at >= module.RAIL_COLLAPSE_SECONDS:
-                t.set_rail_expanded(False)
-    assert t.rail_expanded  # returned to the rail before 3 s passed
-    t.rail_left_at = 13.0
-    t.on_rail = False
-    if 16.1 - t.rail_left_at >= module.RAIL_COLLAPSE_SECONDS:
-        t.set_rail_expanded(False)
-    assert not t.rail_expanded and t.rail_left_at is None
+    assert list(t.rail_rects) == [
+        "menu",
+        "left",
+        "right",
+        "scroll",
+        "precise",
+        "keyboard",
+        "dictation",
+        "calibrate",
+        "recentre",
+        "settings",
+        "pause",
+    ]
+    for stamp in (0.0, 2.0, 4.0, 20.0):
+        t.update_rail(stamp, stamp, (400, 400), None, True)
+    assert t.rail_expanded
+    t.command("menu")
+    assert not t.rail_expanded
+    t.command("menu")
+    t.command("calibrate")
+    assert not t.rail_expanded
+
+
+def test_cursor_opens_the_rail_without_camera_samples_and_handle_requires_reentry(native_rail):
+    t = native_rail
+    edge = (1195, 400)
+    collapsed_width = t.rail_size[0]
+    for now in (1.0, 1.2, 1.41):
+        t.update_rail(0.0, now, None, edge, False)
+    assert t.rail_expanded and t.rail_size[0] == collapsed_width
+    t.update_rail(0.0, 1.53, None, edge, False)
+    assert collapsed_width < t.rail_size[0] < t.rail_width
+    assert all(not button.isEnabled() for button in t.rail_items.values())
+
+    for frame in range(14):
+        stamp = 1.7 + frame / 10
+        t.update_rail(stamp, stamp, edge, edge, True)
+    assert t.rail_expanded and t.rail_size[0] == t.rail_width
+    assert all(button.isEnabled() for button in t.rail_items.values())
+
+    t.update_rail(3.2, 3.2, (1000, 400), (1000, 400), True)
+    for frame in range(14):
+        stamp = 3.3 + frame / 10
+        t.update_rail(stamp, stamp, edge, edge, True)
+    assert not t.rail_expanded
+
+
+def test_rail_updates_theme_while_open(native_rail):
+    t = native_rail
+    t.reduced_motion = lambda: True
+    t.command("menu")
+    button = t.rail_items["scroll"]
+    assert button.contentTintColor().redComponent() == pytest.approx(0xC6 / 255)
+    t.theme = lambda: "ocean"
+    t.update_rail(1.0, 1.0, (400, 400), None, True)
+    assert t.rail_expanded
+    assert button.contentTintColor().redComponent() == pytest.approx(0x57 / 255)
 
 
 def test_gesture_times_are_per_user_preferences(tmp_path) -> None:

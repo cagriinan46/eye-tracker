@@ -52,6 +52,12 @@ def eye_opening(eyes) -> list[float] | None:
     return (gaps / (2 * np.maximum(widths, 1e-8))).tolist()
 
 
+def inference_frame_size(width, height):
+    """Keep the tracking input bounded and preserve the camera's aspect ratio."""
+    scale = min(1, 640 / width, 480 / height)
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
 class HeadLandmarks:
     """MediaPipe Face Landmarker (VIDEO mode) with the transformation matrix."""
 
@@ -93,6 +99,10 @@ class HeadLandmarks:
         )
 
     def observe(self, frame, captured_ns):
+        height, width = frame.shape[:2]
+        size = inference_frame_size(width, height)
+        if size != (width, height):
+            frame = self.cv2.resize(frame, size, interpolation=self.cv2.INTER_AREA)
         rgb = self.cv2.cvtColor(frame, self.cv2.COLOR_BGR2RGB)
         stamp = max(self.last_ms + 1, captured_ns // 1_000_000)
         self.last_ms = stamp
@@ -103,7 +113,6 @@ class HeadLandmarks:
             self.last_blendshapes = (captured_ns, [])
         if not result.face_landmarks:
             return None, None, "no_face"
-        height, width = frame.shape[:2]
         index = largest_face(result.face_landmarks, width, height)
         shapes = result.face_blendshapes or []
         if self.blendshapes and len(shapes) > index:

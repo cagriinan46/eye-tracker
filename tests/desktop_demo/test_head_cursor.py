@@ -374,3 +374,26 @@ def test_head_initializes_one_euro_without_importing_the_gaze_filter(monkeypatch
     assert isinstance(smoothing, desktop.HeadFilter)
     assert name.startswith("One Euro")
     assert hashes is None
+
+
+def test_head_requests_full_hd_and_bounds_inference_frame():
+    assert HeadEngine.camera_size == (1920, 1080)
+    assert desktop.inference_frame_size(1920, 1080) == (640, 360)
+    assert desktop.inference_frame_size(640, 480) == (640, 480)
+    assert desktop.inference_frame_size(320, 240) == (320, 240)
+
+
+def test_nose_preview_is_mirrored_and_follows_the_camera_timestamp(monkeypatch):
+    from experiments.unigaze.desktop_worker import Engine
+
+    snapshot = {"preview": "image", "preview_captured": 5.0}
+    monkeypatch.setattr(Engine, "process_frame", lambda *args: {"features": [0.25, 0.6]})
+    monkeypatch.setattr(Engine, "preview_snapshot", lambda self: dict(snapshot))
+    worker = HeadEngine.__new__(HeadEngine)
+    worker.signal = "nose"
+    worker.process_frame(None, 5_000_000_000, preview=True)
+    assert worker.preview_snapshot()["nose_preview"] == [0.75, 0.6]
+    snapshot["preview_captured"] += 0.3
+    assert "nose_preview" not in worker.preview_snapshot()
+    worker.process_frame(None, 5_300_000_000, preview=False)
+    assert "nose_preview" not in worker.preview_snapshot()

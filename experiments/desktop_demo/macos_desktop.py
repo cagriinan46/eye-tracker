@@ -200,6 +200,9 @@ class MacOSDesktop:
             keyboard,
             recentre=(lambda: self.api.command("recentre").get("ok", False)) if head else None,
             head_mode=head,
+            theme=lambda: self.api_pref("theme", "lavender"),
+            reduced_motion=lambda: self.api_pref("reduced_motion", False),
+            mouth_scroll=lambda: self.api.wink_actions().get("mouth_open") == "scroll",
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
         )
         self.gestures.reset()

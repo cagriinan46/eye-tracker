@@ -1,6 +1,7 @@
 """Bounded Turkish microphone dictation with a local Whisper checkpoint."""
 
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -15,7 +16,11 @@ from experiments.unigaze.settings import PYTHON
 ASSETS = Path(
     os.environ.get("EYE_TRACKER_DICTATION_DIR", Path.home() / ".eye-tracker" / "dictation")
 )
-WEIGHT_SHA = "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9"
+# OpenAI's multilingual checkpoint SHA-256 values, in order of preference.
+CHECKPOINT_SHA256 = {
+    "small.pt": "9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794",
+    "tiny.pt": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9",
+}
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 
 
@@ -32,16 +37,45 @@ def microphone():
     return match[1]
 
 
+def _local_checkpoints():
+    candidates = (ASSETS / filename for filename in CHECKPOINT_SHA256)
+    checkpoints = [path for path in candidates if path.is_file()]
+    if not checkpoints:
+        raise RuntimeError("Yerel Türkçe dikte modeli bulunamadı (small.pt veya tiny.pt).")
+    return checkpoints
+
+
+def _verified_checkpoint():
+    rejected = []
+    for path in _local_checkpoints():
+        try:
+            with path.open("rb") as checkpoint:
+                actual_digest = hashlib.file_digest(checkpoint, "sha256").hexdigest()
+        except OSError:
+            actual_digest = None
+        if actual_digest == CHECKPOINT_SHA256[path.name]:
+            if rejected:
+                print(
+                    f"{', '.join(rejected)} doğrulanamadı. {path.name} kullanılıyor.",
+                    file=sys.stderr,
+                )
+            return path
+        rejected.append(path.name)
+    raise RuntimeError(f"Türkçe dikte modeli ({', '.join(rejected)}) doğrulanamadı.")
+
+
 def transcribe_audio(audio):
     import numpy as np
-
-    sys.path.insert(0, str(ASSETS / "speech-runtime"))
-    import whisper
 
     audio = np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768
     if len(audio) < 8000 or np.abs(audio).max() < 0.008:
         raise RuntimeError("Yeterli konuşma sesi alınamadı.")
-    model = whisper.load_model(str(ASSETS / "tiny.pt"), device="cpu")
+    weights = _verified_checkpoint()
+
+    sys.path.insert(0, str(ASSETS / "speech-runtime"))
+    import whisper
+
+    model = whisper.load_model(str(weights), device="cpu")
     return model.transcribe(
         audio,
         language="tr",
@@ -71,11 +105,7 @@ class Dictation:
 
     def _run(self, target):
         try:
-            weights = ASSETS / "tiny.pt"
-            if not weights.is_file():
-                raise RuntimeError("Yerel Türkçe dikte modeli bulunamadı.")
-            if hashlib.sha256(weights.read_bytes()).hexdigest() != WEIGHT_SHA:
-                raise RuntimeError("Türkçe dikte modeli doğrulanamadı.")
+            _local_checkpoints()
             mic = microphone()
             self.process = subprocess.Popen(
                 [
@@ -120,8 +150,11 @@ class Dictation:
                 capture_output=True,
                 timeout=45,
             )
+            details = result.stderr.decode(errors="replace").strip()
             if result.returncode:
-                raise RuntimeError(result.stderr.decode(errors="replace").strip())
+                raise RuntimeError(details)
+            if details:
+                logging.getLogger(__name__).warning("Dikte: %s", details)
             text = result.stdout.decode().strip()
             if not self.cancelled.is_set():
                 self.results.put((target, text, None))

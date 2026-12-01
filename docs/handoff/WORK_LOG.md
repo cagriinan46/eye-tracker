@@ -2231,3 +2231,14 @@ and session A counts. The synthetic test now expects 30 pooled events. The
 rigid_head_pose tests pass; ruff check and format pass.
 
 Next: session B, at least 10 minutes after A.
+
+**Correction (14:16):** the entry above says the rigid_head_pose tests passed.
+They did not. Commit `4dc6798` was pushed with one failure, because the
+command chain did not stop on it. `EXPRESSIONS` was derived from `PRIMARY`, so
+narrowing `PRIMARY` also dropped the smile and mouth-open events from the
+descriptive report.
+
+`EXPRESSIONS` now lists all five expressions explicitly. After the fix:
+rigid_head_pose 8 passed; full suite 1063 passed, 16 failed (the SVR tests
+that need scikit-learn); ruff check and format pass. No outcome was computed
+at any point.

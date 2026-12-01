@@ -23,7 +23,7 @@ SIGNALS = ("MP", "RIGID", "NOSE")
 # Amendment 1 (2026-12-01 14:12, before any outcome was computed): winks only.
 # Smile and mouth open stayed below their thresholds in session A (library).
 PRIMARY = ("wink_right", "wink_left")
-EXPRESSIONS = (*PRIMARY, "brows")
+EXPRESSIONS = ("wink_right", "wink_left", "smile", "mouth_open", "brows")
 SETTLE_SECONDS = 0.5  # skipped at the start of a neutral segment
 BASELINE = (-0.6, -0.2)  # seconds relative to an event's first active frame
 SHIFT_MARGIN = 0.2  # seconds before the start and after the end of an event

@@ -340,21 +340,23 @@ class HeadEngine(Engine):
 
     def process_frame(self, frame, captured_ns, preview=False):
         response = super().process_frame(frame, captured_ns, preview)
-        features = response["features"]
-        if preview and self.signal == "nose" and features is not None:
-            x, y = features
-            self.nose_preview = (captured_ns, [1 - x, y])
+        if preview:
+            from experiments.head_pointer.desktop import mirrored_preview_points
+
+            sample = (self.last_capture, captured_ns, frame)
+            self.face_preview = (sample, mirrored_preview_points(self.pair.last_landmarks))
         else:
-            self.nose_preview = None
+            self.face_preview = None
         return response
 
     def preview_snapshot(self):
-        snapshot = super().preview_snapshot()
-        nose = getattr(self, "nose_preview", None)
-        if nose is not None and snapshot["preview"] is not None:
-            stamp, position = nose
-            if abs(snapshot["preview_captured"] - stamp / 1e9) <= 0.15:
-                snapshot["nose_preview"] = position
+        face = getattr(self, "face_preview", None)
+        if face is None:
+            return self.stream.preview()
+        sample, points = face
+        snapshot = self.stream.preview(sample)
+        if points and snapshot["preview"] is not None:
+            snapshot["face_preview"] = points
         return snapshot
 
     def recentre(self):

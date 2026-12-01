@@ -165,17 +165,31 @@ function renderCamera(s){
   $('cameraFormat').textContent=ready&&s.preview&&s.capture_size
     ?s.capture_size.join(' × ')+(Number.isFinite(s.capture_fps)?' · '+Math.round(s.capture_fps)+' FPS':'')
     :'';
-  const marker=$('faceTracking');
-  const nose=ready&&s.tracking&&s.preview&&s.capture_size&&s.nose_preview;
-  marker.classList.toggle('hidden',!nose);
-  if(nose){
-    const [width,height]=s.capture_size;
-    marker.setAttribute('viewBox',`0 0 ${width} ${height}`);
-    const dot=marker.firstElementChild;
-    dot.setAttribute('cx',nose[0]*width);
-    dot.setAttribute('cy',nose[1]*height);
-    dot.setAttribute('r',width*.012);
+  renderFaceTracking(ready&&s.tracking&&s.preview?s.face_preview:null,s.capture_size);
+}
+function renderFaceTracking(points,size){
+  const overlay=$('faceTracking');
+  const visible=Boolean(points?.length&&size);
+  overlay.classList.toggle('hidden',!visible);
+  if(!visible){
+    if(overlay.childElementCount)overlay.replaceChildren();
+    return;
   }
+  const [width,height]=size;
+  overlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
+  const radius=Math.min(width,height)*.0045;
+  while(overlay.childElementCount>points.length)overlay.lastElementChild.remove();
+  points.forEach(([x,y],index)=>{
+    let dot=overlay.children[index];
+    if(!dot){
+      dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+      dot.setAttribute('vector-effect','non-scaling-stroke');
+      overlay.append(dot);
+    }
+    dot.setAttribute('cx',x*width);
+    dot.setAttribute('cy',y*height);
+    dot.setAttribute('r',radius);
+  });
 }
 function render(s){
   state=s;

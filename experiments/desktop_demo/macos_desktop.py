@@ -24,6 +24,7 @@ from .eye_gestures import FACE_GESTURES, EyeGestures
 from .hold_key import R_KEY_CODE, HoldKey
 from .macos_keyboard import FocusKeyboard, WebAccessibility
 from .macos_targets import Dock, window_targets
+from .macos_theme import palette_for
 from .macos_toolbar import SCROLL_STOP_HINTS, Toolbar, nonactivating_panel
 from .ring_magnet import RingMagnet
 
@@ -182,7 +183,12 @@ class MacOSDesktop:
         view.setWantsLayer_(True)
         self.ring_layer = view.layer()
         self.ring_layer.setCornerRadius_(RING_RADIUS)
-        self.ring_layer.setBorderColor_(UI.NSColor.whiteColor().CGColor())
+
+        def theme():
+            return self.api_pref("theme", "lavender")
+
+        self.ring_palette = palette_for(theme())
+        self.ring_layer.setBorderColor_(self.ring_palette.accent.CGColor())
         self.ring_layer.setBorderWidth_(2)
         self.ring.setContentView_(view)
 
@@ -191,6 +197,7 @@ class MacOSDesktop:
             self.api._word_suggestions_enabled,
             self.api.desktop_keyboard_size,
             self.api.keyboard_position,
+            theme=theme,
         )
         head = getattr(self.api, "supports_recentre", lambda: False)()
         self.toolbar = Toolbar(
@@ -200,7 +207,7 @@ class MacOSDesktop:
             keyboard,
             recentre=(lambda: self.api.command("recentre").get("ok", False)) if head else None,
             head_mode=head,
-            theme=lambda: self.api_pref("theme", "lavender"),
+            theme=theme,
             reduced_motion=lambda: self.api_pref("reduced_motion", False),
             mouth_scroll=lambda: self.api.wink_actions().get("mouth_open") == "scroll",
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
@@ -422,6 +429,9 @@ class MacOSDesktop:
         point = self.fixation.update(stamp, raw)
         aim = self.aim.update(now, point) if point is not None else None
         owned = self.toolbar.tick(stamp, now, point, closed is True, self.last_cursor)
+        if self.ring_palette is not self.toolbar.palette:
+            self.ring_palette = self.toolbar.palette
+            self.ring_layer.setBorderColor_(self.ring_palette.accent.CGColor())
         pressed = any(Quartz.CGEventSourceButtonState(HID, button) for button in (0, 1, 2))
         if not owned and not pressed:
             owned = self.toolbar.desktop_gaze(

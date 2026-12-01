@@ -401,7 +401,11 @@ def native_rail(monkeypatch):
         ),
     )
     return module.Toolbar(
-        (1200, 800), lambda: None, lambda: None, SimpleNamespace(), recentre=lambda: True
+        (1200, 800),
+        lambda: None,
+        lambda: None,
+        SimpleNamespace(stow=lambda: None),
+        recentre=lambda: True,
     )
 
 
@@ -462,10 +466,30 @@ def test_cursor_opens_the_rail_without_camera_samples_and_handle_requires_reentr
     assert all(button.isEnabled() for button in t.rail_items.values())
 
     t.update_rail(3.2, 3.2, (1000, 400), (1000, 400), True)
+    (left, bottom), (width, height) = t.rail_rects["menu"]
+    ox, oy = t.rail_origin
+    close = (ox + left + width / 2, t.height - (oy + bottom + height / 2))
     for frame in range(14):
         stamp = 3.3 + frame / 10
-        t.update_rail(stamp, stamp, edge, edge, True)
+        t.update_rail(stamp, stamp, close, None, True)
     assert not t.rail_expanded
+
+
+def test_pause_rearms_only_after_leaving_far_right_edge(native_rail):
+    t = native_rail
+    t.reduced_motion = lambda: True
+    t.command("menu")
+    t.command("pause")
+    edge = (1195, 120)
+    for frame in range(15):
+        stamp = 1 + frame / 10
+        t.update_rail(stamp, stamp, edge, None, True)
+    assert t.paused
+    t.update_rail(2.5, 2.5, (1150, 120), None, True)
+    for frame in range(15):
+        stamp = 3 + frame / 10
+        t.update_rail(stamp, stamp, edge, None, True)
+    assert not t.paused
 
 
 def test_rail_updates_theme_while_open(native_rail):
@@ -478,6 +502,32 @@ def test_rail_updates_theme_while_open(native_rail):
     t.update_rail(1.0, 1.0, (400, 400), None, True)
     assert t.rail_expanded
     assert button.contentTintColor().redComponent() == pytest.approx(0x57 / 255)
+
+
+def test_settings_from_the_rail_only_opens_the_web_page(native_rail):
+    t = native_rail
+    t.reduced_motion = lambda: True
+    pages = []
+    t.open_settings = lambda: pages.append("settings")
+    t.command("menu")
+    t.command("settings")
+    assert pages == ["settings"]
+    assert not t.visible and not t.rail_expanded
+
+
+def test_precision_controls_recolor_in_place_with_active_dwell(native_rail):
+    t = native_rail
+    t.anchor = (400, 400)
+    t.render_precision()
+    t.set_hover("precise-up", 0.5)
+    button = t.rows["precise-up"]
+    previous = button.layer().backgroundColor()
+    t.theme = lambda: "ocean"
+    t.update_rail(1.0, 1.0, (400, 400), None, True)
+    assert t.rows["precise-up"] is button and t.hover == "precise-up"
+    assert button.layer().backgroundColor() != previous
+    assert button.contentTintColor().redComponent() == pytest.approx(0x57 / 255)
+    assert t.progress_mark == 10 and not t.progress.isHidden()
 
 
 def test_gesture_times_are_per_user_preferences(tmp_path) -> None:

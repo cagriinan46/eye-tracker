@@ -5,7 +5,7 @@
 <div id="notice" class="notice hidden" role="alert"><span id="error"></span><button id="dismissError" aria-label="Bildirimi kapat">Kapat</button></div>
 <section id="preparation" class="shell">
 <aside class="sidebar">
-  <span class="app-name">Eye Tracker</span>
+  <span class="app-name"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Eye Tracker</span>
   <nav aria-label="Ana menü">
     <button class="navitem" data-page="home"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Ana sayfa</button>
     <button class="navitem" data-page="settings"><svg class="icon" aria-hidden="true"><use href="#settings"/></svg>Ayarlar</button>
@@ -18,30 +18,32 @@
 <section id="homePage" class="page">
   <div class="heading"><h1>Masaüstü kontrolü</h1></div>
   <div class="setup">
-    <figure class="camera-wrap">
-      <div id="cameraFrame" class="camera">
-        <svg id="faceTracking" class="face-tracking hidden" aria-hidden="true" preserveAspectRatio="xMidYMid meet"><circle vector-effect="non-scaling-stroke"/></svg>
-        <div id="cameraPlaceholder" class="camera-empty" aria-hidden="true"><svg class="icon"><use href="#camera"/></svg></div>
+    <div class="camera-panel">
+      <figure class="camera-wrap">
+        <div id="cameraFrame" class="camera">
+          <svg id="faceTracking" class="face-tracking hidden" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg>
+          <div id="cameraPlaceholder" class="camera-empty" aria-hidden="true"><svg class="icon"><use href="#camera"/></svg></div>
+        </div>
+        <figcaption class="camera-caption">
+          <span id="cameraBadge" class="badge" role="status">Yüz takibi kapalı</span>
+          <span id="cameraFormat"></span>
+        </figcaption>
+      </figure>
+      <div id="setupActions">
+        <div class="setup-pair">
+          <button id="cameraStart" class="primary" disabled>Bağlantı kuruluyor…</button>
+          <button id="calibrate" class="quiet" disabled>Kalibrasyonu başlat</button>
+          <button id="cancelCamera" class="quiet" hidden>Vazgeç</button>
+        </div>
+        <button id="desktopHome" class="quiet" hidden disabled>Masaüstünü kontrol et</button>
       </div>
-      <figcaption class="camera-caption">
-        <span id="cameraBadge" class="badge" role="status">Yüz takibi kapalı</span>
-        <span id="cameraFormat"></span>
-      </figcaption>
-    </figure>
+    </div>
     <div class="prep">
       <ol class="setup-guide" role="list">
         <li id="stepCamera" class="current"><span class="num">1</span><div><h2>Kamerayı aç</h2><p>Yüzünü önizlemenin ortasına getir. Işığın yüzüne önden gelmesi takibi kolaylaştırır.</p></div></li>
         <li id="stepCalibration"><span class="num">2</span><div><h2>Kalibrasyonu tamamla</h2><p>Beliren noktayı burnunla göster. Nokta değişene kadar başını sabit tut.</p></div></li>
         <li id="stepDesktop"><span class="num">3</span><div><h2>Masaüstünü kontrol et</h2><p id="desktopStepCopy">Başını hareket ettirerek imleci yönlendir. Komutlar ekranın sağ kenarında.</p></div></li>
       </ol>
-    </div>
-    <div id="setupActions">
-      <div class="setup-pair">
-        <button id="cameraStart" class="primary" disabled>Bağlantı kuruluyor…</button>
-        <button id="calibrate" class="quiet" disabled>Kalibrasyonu başlat</button>
-        <button id="cancelCamera" class="quiet" hidden>Vazgeç</button>
-      </div>
-      <button id="desktopHome" class="quiet" hidden disabled>Masaüstünü kontrol et</button>
     </div>
   </div>
 </section>
@@ -130,8 +132,8 @@
 </section>
 <p id="settingsStatus" class="settings-status sr-only" role="status"></p>
 </section>
-<section id="helpPage" class="page hidden">
-  <div class="heading"><h1>Yardım</h1></div>
+<section id="helpPage" class="page hidden" aria-labelledby="helpHeading">
+  <h1 id="helpHeading" class="sr-only">Yardım</h1>
   <div class="help-list">
     <details open><summary>Nasıl başlarım?</summary><p>Ana sayfada kamerayı aç. Yüzün algılandığında kalibrasyonu başlat. <span id="helpCalibration">Her noktayı burnunla göster ve nokta değişene kadar başını sabit tut.</span> Kalibrasyondan sonra masaüstü kontrolünü başlatabilir veya 12 görevli denemeyi seçebilirsin.</p></details>
     <details><summary>İmleci nasıl hareket ettiririm?</summary><p><span id="helpPointer">Burnunu ekranda ulaşmak istediğin yere doğru çevir. İmleç kayarsa rahat oturuşuna dönüp ekranın ortasına yönel ve R tuşunu basılı tut.</span> Oturuşun veya ekranın konumu değiştiyse kalibrasyonu yenile.</p></details>

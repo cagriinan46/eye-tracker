@@ -18,6 +18,43 @@ DEFAULT_MODEL = ROOT / ".venv/models/face_landmarker.task"
 # MediaPipe Face Mesh points in the dlib 36-47 order used by the existing eye
 # closure code: corner, upper outer, upper inner, corner, lower inner, lower outer.
 EYE_INDICES = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))
+PREVIEW_LANDMARK_INDICES = (
+    10,
+    109,
+    338,
+    127,
+    356,
+    234,
+    454,
+    172,
+    397,
+    148,
+    377,
+    152,  # face outline
+    70,
+    63,
+    105,
+    107,
+    336,
+    334,
+    293,
+    300,  # eyebrows
+    *EYE_INDICES[0],
+    *EYE_INDICES[1],
+    168,
+    6,
+    NOSE_TIP,
+    98,
+    327,  # nose
+    61,
+    37,
+    0,
+    267,
+    291,
+    314,
+    17,
+    84,  # lips
+)
 FILTER = BY_NAME["STEADY"]  # Issue #158 frozen-rule outcome
 # Head-cursor signals (Issue #160): RAY is the #156 winner; NOSE (nose-tip image
 # position) shifted about half as much during winks in the #169 sessions.
@@ -58,6 +95,18 @@ def inference_frame_size(width, height):
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
+def mirrored_preview_points(landmarks):
+    """Show a sparse set of landmarks on the mirrored camera preview."""
+    if landmarks is None:
+        return []
+    points = (landmarks[index] for index in PREVIEW_LANDMARK_INDICES if index < len(landmarks))
+    return [
+        [round(1 - point.x, 4), round(point.y, 4)]
+        for point in points
+        if 0 <= point.x <= 1 and 0 <= point.y <= 1
+    ]
+
+
 class HeadLandmarks:
     """MediaPipe Face Landmarker (VIDEO mode) with the transformation matrix."""
 
@@ -91,6 +140,7 @@ class HeadLandmarks:
         self.blendshapes = blendshapes
         self.signal = signal
         self.last_blendshapes = None  # (captured_ns, face_blendshapes) of the last frame
+        self.last_landmarks = None
         self.provenance = dict(
             signal="RAY (Issue #156)" if signal == "ray" else "NOSE (Issue #169 exploratory)",
             mediapipe=mediapipe.__version__,
@@ -112,12 +162,13 @@ class HeadLandmarks:
         if self.blendshapes:
             self.last_blendshapes = (captured_ns, [])
         if not result.face_landmarks:
+            self.last_landmarks = None
             return None, None, "no_face"
         index = largest_face(result.face_landmarks, width, height)
         shapes = result.face_blendshapes or []
         if self.blendshapes and len(shapes) > index:
             self.last_blendshapes = (captured_ns, [shapes[index]])
-        landmarks = result.face_landmarks[index]
+        landmarks = self.last_landmarks = result.face_landmarks[index]
         eyes = [[[landmarks[i].x * width, landmarks[i].y * height] for i in e] for e in EYE_INDICES]
         if self.signal == "nose":
             tip = landmarks[NOSE_TIP]

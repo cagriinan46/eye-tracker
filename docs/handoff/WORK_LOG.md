@@ -2242,3 +2242,49 @@ descriptive report.
 rigid_head_pose 8 passed; full suite 1063 passed, 16 failed (the SVR tests
 that need scikit-learn); ruff check and format pass. No outcome was computed
 at any point.
+
+## 2026-12-01 14:30 +03:00 — Issue #169: session B and the preregistered result (FAIL); NOSE exploratory
+
+Session B, `.venv/rigid-head-pose-fatih-B.npz` (local only), ran about
+14:14:54–14:19:12. Data quality:
+- completed; 5407 frames; face found in 100 %; all 30 segments present;
+- wink events: right 7 (none at the top left or top right), left 15; brows 13;
+  no smile or mouth-open events.
+
+**Deviation found before the analysis was run:** the break was about 5 minutes,
+not the preregistered 10. The agent had told Fatih that B could start at once.
+It was decided, without seeing outcomes, to count B and report the deviation.
+The recorder also stored the save time as `started_local`; this is fixed for
+future sessions (real start plus `saved_local`).
+
+**Preregistered analysis** (run once on A and B):
+
+| Session | MP | RIGID | NOSE (descriptive) |
+| --- | --- | --- | --- |
+| A | 100.1 px | 88.0 px (−12 %) | 37.8 px |
+| B | 81.0 px | 75.2 px (−7 %) | 47.2 px |
+
+These are pooled wink shifts. The rule needed RIGID ≤ 0.5 × MP, so both
+sessions fail and the overall result is **FAIL**. Jitter was 20–27 px for all
+signals, and all were valid in 100 % of frames.
+
+**Exploratory, after the verdict:**
+- Calibration RMS was 158–221 px for every signal. The bottom dots were
+  pointed at with the same head pitch as the centre (MP about +20°, against
+  +5–13° at the top), so the vertical scale is poorly determined.
+- Calibration-free check, wink shift as a share of each signal's left–right
+  pose span:
+
+  | Signal | A | B |
+  | --- | --- | --- |
+  | MP | 11.5 % | 10.5 % |
+  | RIGID | 9.0 % | 8.1 % |
+  | NOSE | 4.1 % | 5.0 % |
+
+- RIGID moves about as many degrees as MP during a wink (2.0–2.5°).
+
+Recorded in `experiments/rigid_head_pose/RESULTS.md`.
+
+**Decision needed (Fatih):** whether to add a NOSE pointer option to the desktop
+head mode, as a separate task, and how to compare it with RAY. Nothing in the
+desktop changed.

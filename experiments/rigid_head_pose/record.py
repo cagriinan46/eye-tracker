@@ -90,6 +90,7 @@ def main(argv=None) -> int:
     rows = {"t": [], "segment": [], "landmarks": [], "matrix": [], "blend": []}
     image_size = None
     started, last_ms, completed = time.monotonic(), -1, False
+    started_local = datetime.now().astimezone().isoformat(timespec="seconds")
     steps = protocol.schedule()
     try:
         source.open()
@@ -154,7 +155,9 @@ def main(argv=None) -> int:
         cv2.destroyAllWindows()
         meta = {
             "issue": 169,
-            "started_local": datetime.now().astimezone().isoformat(timespec="seconds"),
+            # Sessions A and B (2026-12-01) stored the save time as started_local.
+            "started_local": started_local,
+            "saved_local": datetime.now().astimezone().isoformat(timespec="seconds"),
             "camera_index": args.camera_index,
             "completed": completed,
             "duration_s": round(time.monotonic() - started, 1),

@@ -2200,3 +2200,34 @@ commit is new to #170's history, so Git saw the same documentation edits twice.
 `main` was merged into `experiment/169-rigid-head-pose` with `-s ours`, which
 leaves the tree unchanged. #170 is the last stacked branch; new branches will
 start from an updated `main` after the previous PR merges.
+
+## 2026-12-01 14:12 +03:00 — Issue #169: session A recorded; Amendment 1 (winks only) before any outcome
+
+Fatih reported more wink drift with the #171 build. The new log lines
+(13:58–14:01) show:
+- Wink clicks land within 0–14 px of the shown cursor (one at 45 px), so the
+  rewind is not the problem; the drift comes from the head signal itself.
+- The keyboard opened when a smile click hit the YouTube search box
+  (`AXComboBox`). The other clicks hit links, checkboxes or page groups.
+- Smile peaks were 0.46–0.57 against a 0.5 fire level, which explains the
+  missed and late smiles. Adaptive shifts were 0.
+
+He chose to run B now. The app was closed and the checkout was switched to
+`experiment/169-rigid-head-pose`.
+
+Session A, `.venv/rigid-head-pose-fatih-A.npz` (local only, 28.9 MB), was
+recorded at about 14:05–14:10 in a library. Data-quality check only:
+- completed; 5415 frames at a median 33.7 ms; 1920×1080 camera frames;
+- face and matrix found in 100 % of frames; all 30 segments present;
+- events: right wink 8 (none at the top right), left wink 19, brows 13,
+  smile 1, mouth open 0;
+- smile and mouth-open peaks stayed below 0.5, and the recorder's wording was
+  weaker than the 2026-11-28 recorder's.
+
+Fatih chose to focus on winks for now. **Amendment 1** in the README: the
+pooled shift uses wink events only; smile, mouth open and brows are
+descriptive. No shift, jitter or verdict was computed before the amendment,
+and session A counts. The synthetic test now expects 30 pooled events. The
+rigid_head_pose tests pass; ruff check and format pass.
+
+Next: session B, at least 10 minutes after A.

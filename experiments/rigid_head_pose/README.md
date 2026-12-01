@@ -100,8 +100,9 @@ visible, inside its own segment. Gaps of up to 2 frames are merged.
   the event's first frame as the baseline. The shift is the largest distance
   from that baseline between 0.2 s before the first frame and 0.2 s after the
   last frame, in px. An event needs at least 5 baseline frames.
-- **Pooled shift:** the median shift over all right-wink, left-wink, smile and
-  mouth-open events. Brows are reported but are not in the decision.
+- **Pooled shift:** the median shift over all right-wink and left-wink events
+  (Amendment 1 below). Smile, mouth open and brows are reported but are not in
+  the decision.
 - **Jitter:** for each pose, the RMS distance from the neutral segment's median,
   in px. The jitter is the median over the five poses.
 - **Valid share:** the share of frames in which the signal exists.
@@ -123,6 +124,35 @@ RIGID that cannot be calibrated counts as **FAIL**.
 
 A PASS does not change the desktop by itself. Moving the cursor to a rigid pose
 (and dropping the holds) is a separate, human-approved task.
+
+### Amendment 1 (2026-12-01 14:12 +03:00, before any outcome was computed)
+
+**What session A recorded:** session A was recorded at 14:05–14:10 under the
+protocol above, in a library. Only data-quality figures were looked at:
+- 5415 frames, the face found in 100 % of them, all 30 segments present.
+- Per-segment peak scores and event counts:
+
+  | Expression | Events | Peak score | Threshold |
+  | --- | --- | --- | --- |
+  | Right wink | 8 | 0.53–0.63 | 0.45 |
+  | Left wink | 19 | 0.61–0.71 | 0.45 |
+  | Brows | 13 | 0.88–0.95 | 0.6 |
+  | Smile | 1 | at most 0.58 | 0.5 |
+  | Mouth open | 0 | at most 0.48 | 0.5 |
+
+**Why it was amended:** smiles and mouth openings stayed below their
+thresholds. The instruction wording was weaker than the 2026-11-28 recorder
+("open wide and hold"), and a library is no place for them. Fatih chose to
+focus on winks, his main complaint.
+
+**What changed:** the pooled shift now uses **right and left wink events
+only**. Smile, mouth open and brows become descriptive.
+
+**What did not change:** the protocol, the thresholds, the metrics, the other
+decision conditions and the two-session requirement. No shift, jitter or
+verdict was computed for any session before this amendment, and session A
+still counts. Smile and mouth open need a separate, later preregistration with
+clearer instructions.
 
 ### Descriptive, not decisive
 

@@ -335,6 +335,8 @@ def test_scroll_stop_preference_and_desktop_routing(tmp_path, monkeypatch) -> No
         scroll_stop=lambda: "smile",
     )
     desktop.toolbar = SimpleNamespace(
+        head_mode=True,
+        active_mode=None,
         head_scroll=500.0,
         head_scroll_pending=False,
         paused=False,
@@ -682,7 +684,9 @@ def test_actions_are_logged_with_click_point_cursor_and_rewind(caplog) -> None:
     desktop = desktop_module.MacOSDesktop.__new__(desktop_module.MacOSDesktop)
     clicks = []
     desktop.toolbar = SimpleNamespace(
-        click=lambda side, point, count=1: clicks.append(point), show_hint=lambda text: None
+        head_mode=False,
+        click=lambda side, point, count=1: clicks.append(point),
+        show_hint=lambda text: None,
     )
     desktop.last_cursor, desktop.last_rewind = (130.4, 200.0), 30.2
     with caplog.at_level("INFO", logger=desktop_module.logger.name):
@@ -701,3 +705,64 @@ def test_gesture_levels_report_shift_and_peaks_then_restart() -> None:
     shifts, peaks = gestures.levels()
     assert shifts == {"smile": 0.07} and peaks["smile"] == 0.45
     assert gestures.levels()[1] == {}
+
+
+def test_head_rail_click_fires_once_after_steady_dwell(monkeypatch):
+    from experiments.desktop_demo.confirmation import Confirmation
+
+    module, t = _toolbar()
+    t.head_mode = t.center_left = True
+    t.active_mode = "right"
+    t.confirm = Confirmation()
+    t.last_keyboard_poll = 0
+    t.height = 800
+    t.key_dwell = module.RegionDwell(seconds=1.0)
+    t.keyboard = SimpleNamespace(target=None, key_at=lambda *args: None)
+    app = SimpleNamespace(processIdentifier=lambda: 123)
+    monkeypatch.setattr(
+        module.UI,
+        "NSWorkspace",
+        SimpleNamespace(sharedWorkspace=lambda: SimpleNamespace(frontmostApplication=lambda: app)),
+    )
+    calls = []
+    t.click = lambda *args: calls.append(args)
+    for step in range(12):
+        t.desktop_gaze(1 + step / 10, (100, 200), False, True, None)
+    assert not calls
+    t.desktop_gaze(2.3, (100, 200), False, True, None)
+    t.desktop_gaze(2.4, (100, 200), False, True, None)
+    assert calls == [("right", (100, 200))]
+
+
+def test_wink_clicks_backspace_twice_without_posting_mouse_events(monkeypatch):
+    module, t = _toolbar()
+    t.height = 800
+    t.keyboard = SimpleNamespace(
+        target=(123, object()),
+        key_at=lambda *args: "backspace",
+        press=lambda key: calls.append(key),
+    )
+    calls = []
+    monkeypatch.setattr(
+        module.Quartz, "CGEventCreateMouseEvent", lambda *args: pytest.fail("mouse event")
+    )
+    t.click("left", (200, 300))
+    t.click("left", (200, 300))
+    assert calls == ["backspace", "backspace"]
+    assert t.reveal_after is None
+
+
+def test_explicit_click_cancels_pending_head_rail_dwell():
+    desktop_module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    desktop = desktop_module.MacOSDesktop.__new__(desktop_module.MacOSDesktop)
+    _, toolbar = _toolbar()
+    toolbar.head_mode = True
+    toolbar.active_mode = "right"
+    clicks = []
+    toolbar.click = lambda *args: clicks.append(args)
+    desktop.toolbar = toolbar
+
+    desktop.perform("wink_left", "left", (120, 100))
+
+    assert clicks == [("left", (120, 100))]
+    assert toolbar.active_mode is None

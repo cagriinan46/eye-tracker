@@ -57,6 +57,8 @@ function appearance(p){
   $('browserToggle').setAttribute('aria-checked',String(p.browser_fields!==false));
   document.documentElement.dataset.kbSize=p.keyboard_size||'medium';
   for(const el of document.querySelectorAll('[data-kb-size]'))el.setAttribute('aria-pressed',String(el.dataset.kbSize===(p.keyboard_size||'medium')));
+  for(const el of document.querySelectorAll('[data-desktop-kb-size]'))el.setAttribute('aria-pressed',String(el.dataset.desktopKbSize===(p.desktop_keyboard_size||'small')));
+  for(const el of document.querySelectorAll('[data-kb-position]'))el.setAttribute('aria-pressed',String(el.dataset.kbPosition===(p.keyboard_position||'auto')));
   for(const el of document.querySelectorAll('[data-gesture]')){el.value=p[el.dataset.gesture]||gestureDefaults[el.dataset.gesture];el.disabled=!gestureOn(p,el.dataset.gesture);}
   for(const el of document.querySelectorAll('[data-gesture-enabled]'))el.setAttribute('aria-checked',String(gestureOn(p,el.dataset.gestureEnabled)));
   for(const el of document.querySelectorAll('[data-scroll-stop-select]'))el.value=p.scroll_stop||'long_blink';
@@ -183,7 +185,8 @@ async function poll(){
  if(!api||busy)return;busy=true;
  const epoch=preferenceEpoch;
  try{const g=geometry(),key=JSON.stringify(g);if(geometryKey!==key){geometryKey=key;await command('geometry',{geometry:g});}
-   const s=await api.snapshot();if(epoch===preferenceEpoch&&!preferenceSaving){render(s);await applyNativePage(s.native_page);}
+   const previewVisible=!document.hidden&&!$('preparation').classList.contains('hidden')&&!$('setupArea').classList.contains('hidden');
+   const s=await api.snapshot(previewVisible);if(epoch===preferenceEpoch&&!preferenceSaving){render(s);await applyNativePage(s.native_page);}
  }catch(e){notice('Uygulama bağlantısı kesildi. Pencereyi yeniden aç.');for(const el of targetEls)fillFor(el).style.width='0%';}
  finally{busy=false;setTimeout(poll,16);}
 }
@@ -279,6 +282,8 @@ for(const el of document.querySelectorAll('[data-magnet]'))el.onclick=()=>saveAp
 $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.face_hold===false});
 $('browserToggle').onclick=()=>saveAppearance({browser_fields:state?.preferences?.browser_fields===false});
 for(const el of document.querySelectorAll('[data-kb-size]'))el.onclick=()=>saveAppearance({keyboard_size:el.dataset.kbSize});
+for(const el of document.querySelectorAll('[data-desktop-kb-size]'))el.onclick=()=>saveAppearance({desktop_keyboard_size:el.dataset.desktopKbSize});
+for(const el of document.querySelectorAll('[data-kb-position]'))el.onclick=()=>saveAppearance({keyboard_position:el.dataset.kbPosition});
 for(const el of document.querySelectorAll('[data-gesture]'))el.onchange=()=>saveAppearance({[el.dataset.gesture]:el.value});
 for(const el of document.querySelectorAll('[data-gesture-enabled]'))el.onclick=()=>{const g=el.dataset.gestureEnabled;saveAppearance({[g+'_enabled']:!gestureOn(state?.preferences,g)});};
 for(const el of document.querySelectorAll('[data-scroll-stop-select]'))el.onchange=()=>saveAppearance({scroll_stop:el.value});

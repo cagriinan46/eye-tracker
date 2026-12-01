@@ -40,6 +40,7 @@ class DesktopAPI:
         self._filter_history_ms = None
         self._camera = "off"
         self._preview = None
+        self._preview_visible = True
         self._active_model = None
         self._pointer_captured = 0
         self._desktop_active = False
@@ -175,6 +176,12 @@ class DesktopAPI:
     def keyboard_size(self):
         return self._preferences["keyboard_size"]
 
+    def desktop_keyboard_size(self):
+        return self._preferences["desktop_keyboard_size"]
+
+    def keyboard_position(self):
+        return self._preferences["keyboard_position"]
+
     def request_pointer_pause(self):
         self._pointer_pause.set()
 
@@ -214,9 +221,11 @@ class DesktopAPI:
             return None
         return s.last_point
 
-    def snapshot(self):
+    def snapshot(self, preview_visible=None):
         with self._lock:
             self._last_ui = time.monotonic()
+            if type(preview_visible) is bool:
+                self._preview_visible = preview_visible
             if self._pointer_pause.is_set():
                 self._session.pause(self._last_ui)
                 self._reset_filter = True
@@ -231,13 +240,13 @@ class DesktopAPI:
                 desktop_available=sys.platform == "darwin",
                 native_page=self._native_page,
                 model_name=self._model_name,
-                preview=self._preview,
+                preview=self._preview if self._preview_visible else None,
                 tracking=self._tracking,
                 signal_status=self._signal_status,
                 record_path=str(self._folder) if self._folder else None,
                 preferences=dict(self._preferences),
             )
-            if self._camera == "ready" and self._active_model is not None:
+            if self._preview_visible and self._camera == "ready" and self._active_model is not None:
                 preview_snapshot = getattr(self._active_model, "preview_snapshot", None)
                 if preview_snapshot is not None:
                     state.update(preview_snapshot())
@@ -509,11 +518,11 @@ class DesktopAPI:
                     self._reset_filter = False
                     recentre = self._recentre_requested
                     self._recentre_requested = False
-                    preview = not self._desktop_active and self._session.phase in (
-                        "preparation",
-                        "error",
-                        "ready",
-                        "results",
+                    preview = (
+                        self._preview_visible
+                        and not self._desktop_active
+                        and time.monotonic() - self._last_ui <= 0.8
+                        and self._session.phase in ("preparation", "error")
                     )
                 reset_started = time.perf_counter()
                 if reset_filter and hasattr(model, "reset_filter"):

@@ -49,3 +49,29 @@ def test_precision_panel_shows_dictation_without_a_text_label(monkeypatch):
     monkeypatch.setattr(toolbar, "show_hint", hints.append)
     toolbar.process_results()
     assert hints == ["Dikte sonucu"]
+
+
+def test_keyboard_position_defaults_to_small_and_automatic(tmp_path):
+    from experiments.desktop_demo.runtime import DesktopAPI
+
+    api = DesktopAPI(output=tmp_path, preferences_path=tmp_path / "prefs.json")
+    assert api.desktop_keyboard_size() == "small"
+    assert api.keyboard_position() == "auto"
+    assert api.command("preferences", {"keyboard_position": "top"})["ok"]
+    assert api.keyboard_position() == "top"
+    api.close()
+
+
+def test_keyboard_is_centered_on_the_opposite_half():
+    frame = panel.UI.NSMakeRect(100, 50, 1200, 800)
+    upper = panel.UI.NSMakeRect(220, 660, 120, 20)
+    lower = panel.UI.NSMakeRect(220, 180, 120, 20)
+    bottom = panel.placement_rect(frame, upper, "small", "auto")
+    top = panel.placement_rect(frame, lower, "small", "auto")
+    assert panel.UI.NSMidX(bottom) == panel.UI.NSMidX(top) == 700
+    assert bottom.origin.y == 58
+    assert panel.UI.NSMaxY(top) == 842
+    large = panel.placement_rect(frame, upper, "large", "auto")
+    assert large.size.width > bottom.size.width
+    assert panel.UI.NSMaxX(large) < panel.UI.NSMaxX(frame) - 215
+    assert panel.placement_rect(frame, lower, "small", "bottom") == bottom

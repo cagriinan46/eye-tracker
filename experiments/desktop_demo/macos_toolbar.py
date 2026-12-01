@@ -578,6 +578,11 @@ class Toolbar:
     def click(self, side, point, count=1):
         if point is None or self.paused:
             return
+        if side == "left" and count == 1 and self.keyboard.target is not None:
+            key = self.keyboard.key_at(*point, self.height)
+            if key in ("backspace", "delete_word"):
+                self.keyboard.press(key)
+                return
         button, down, up = (
             (Quartz.kCGMouseButtonLeft, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp)
             if side == "left"
@@ -641,6 +646,8 @@ class Toolbar:
             if self.head_mode
             else "Kaydır\nKaydırmak istediğin alana bak.",
         }[key]
+        if self.head_mode and key in ("left", "right"):
+            caption = f"{'Sol tık' if key == 'left' else 'Sağ tık'}\nİmleci hedefin üzerinde 1,2 sn sabit tut."
         self.hide(caption)
 
     def render_precision(self):
@@ -1064,6 +1071,11 @@ class Toolbar:
                 if assisted is not None and math.dist(assisted, self.anchor) <= 45
                 else self.anchor
             )
+            if self.head_mode:
+                self.click(self.active_mode, self.click_point)
+                self.cancel_mode()
+                self.hide()
+                return True
             Quartz.CGWarpMouseCursorPosition(self.click_point)
             self.mark(self.click_point, "armed")
             self.show_hint("Tık hazır\nŞimdi iki kez kırp.")

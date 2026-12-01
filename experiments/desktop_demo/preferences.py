@@ -10,6 +10,8 @@ DEFAULTS = {
     "reduced_motion": False,
     "word_suggestions": True,
     "keyboard_size": "medium",
+    "desktop_keyboard_size": "small",
+    "keyboard_position": "auto",
     "wink_left": "left",
     "wink_right": "right",
     "smile": "left",
@@ -83,6 +85,9 @@ def validated(values):
             values[f"{key}_enabled"] = values[key] != "off"
         if values.get(key) == "off":
             values[key], values[f"{key}_enabled"] = DEFAULTS[key], False
+    # Earlier releases shared the size setting and saved Medium by default.
+    if values.get("keyboard_size") in ("small", "large"):
+        values.setdefault("desktop_keyboard_size", values["keyboard_size"])
     result = DEFAULTS | values
     if result["theme"] not in ("lavender", "sunflower", "sage", "dark"):
         raise ValueError("Geçersiz renk teması.")
@@ -90,8 +95,10 @@ def validated(values):
         raise ValueError("Hareket ayarı açık veya kapalı olmalı.")
     if type(result["word_suggestions"]) is not bool:
         raise ValueError("Kelime önerisi ayarı açık veya kapalı olmalı.")
-    if result["keyboard_size"] not in KEYBOARD_SIZES:
+    if any(result[key] not in KEYBOARD_SIZES for key in ("keyboard_size", "desktop_keyboard_size")):
         raise ValueError("Geçersiz klavye boyutu.")
+    if result["keyboard_position"] not in ("auto", "top", "bottom"):
+        raise ValueError("Geçersiz klavye konumu.")
     if any(result[key] not in ACTIONS for key in GESTURE_KEYS):
         raise ValueError("Geçersiz yüz hareketi eylemi.")
     for key in ("calibration_check", "face_hold", "browser_fields", *ENABLED_KEYS):

@@ -236,3 +236,48 @@ def test_record_identifies_dwell_gap_rule_and_instruction_version(tmp_path):
     assert report["dwell_max_interruption_seconds"] == 0.5
     assert report["protocol"].endswith(";12-web-control-trials-v3-magnet")
     api.close()
+
+
+def test_hidden_camera_preview_is_not_requested_and_resumes(monkeypatch, tmp_path):
+    import queue
+    import time
+
+    from experiments.desktop_demo import model
+
+    requested = queue.Queue()
+
+    class Camera:
+        def __init__(self, index):
+            pass
+
+        def metadata(self):
+            return {}
+
+        def read(self, preview=False):
+            requested.put(preview)
+            time.sleep(0.01)
+            return time.monotonic(), None, None, "preview" if preview else None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(model, "CameraModel", Camera)
+    api = DesktopAPI(model_name="mgaze", output=tmp_path)
+    try:
+        assert api.snapshot(False)["preview"] is None
+        assert api.command("camera")["ok"]
+        assert requested.get(timeout=1) is False
+        api.snapshot(True)
+        for _ in range(20):
+            if requested.get(timeout=1):
+                break
+        else:
+            raise AssertionError("Camera preview did not resume")
+        assert api.snapshot(False)["preview"] is None
+        for _ in range(20):
+            if not requested.get(timeout=1):
+                break
+        else:
+            raise AssertionError("Camera preview did not pause")
+    finally:
+        api.close()

@@ -2294,3 +2294,9 @@ asked to remove the switch from Settings.
   `head_signal` from the short-lived switch is ignored on load.
 - Tests: head mode passes `nose`, and an old saved `head_signal` loads
   without error.
+
+**Correction (14:52):** merge commit `a9157b3` was pushed with two Ruff E402
+errors. The constant sat between imports in `runtime.py`, and the check's exit
+code was lost by piping it into `tail`. The constant now follows the imports.
+`ruff check .` and `ruff format --check .` exit 0; pytest 1068 passed, 16
+failed (the SVR tests that need scikit-learn).

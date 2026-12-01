@@ -11,14 +11,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import perf, preferences
-
-# Head mode drives the cursor with the nose tip (Fatih's decision, 2026-12-01,
-# after #169: about half the wink shift of RAY). "ray" restores the #156 head pose.
-HEAD_POINTER_SIGNAL = "nose"
 from .keyboard import Suggester
 from .protocol import Session
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# Head mode drives the cursor with the nose tip (Fatih's decision, 2026-12-01,
+# after #169: about half the wink shift of RAY). "ray" restores the #156 head pose.
+HEAD_POINTER_SIGNAL = "nose"
 
 
 class DesktopAPI:

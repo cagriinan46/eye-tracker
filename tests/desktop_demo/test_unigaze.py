@@ -438,3 +438,50 @@ def test_quick_mode_retries_insufficient_target_without_losing_previous_samples(
     s.retry_calibration()
     assert s.phase == "calibration" and s.index == 1
     assert len(s.training) == 1 and not s.samples
+
+
+def test_preview_requests_pause_and_resume_with_visibility(monkeypatch):
+    import queue
+    import threading
+
+    from experiments.desktop_demo import unigaze_model
+
+    model = unigaze_model.CameraModel.__new__(unigaze_model.CameraModel)
+    model.preview_sock = object()
+    model.preview_lock = threading.Lock()
+    model.preview_requested = threading.Event()
+    model.preview_stop = threading.Event()
+    model.latest_preview = {}
+    model.desktop_blink = False
+    requests = queue.Queue()
+    reply = {
+        "captured": 1,
+        "features": None,
+        "point": None,
+        "preview": None,
+        "raw_point": None,
+        "filter_history_ms": None,
+    }
+    monkeypatch.setattr(model, "_request", lambda *args, **kw: reply)
+    monkeypatch.setattr(unigaze_model, "send", lambda sock, message: requests.put(message))
+    monkeypatch.setattr(unigaze_model, "receive", lambda *args, **kw: ({}, b""))
+    thread = threading.Thread(target=model._preview_loop, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(queue.Empty):
+            requests.get(timeout=0.05)
+        for _ in range(2):
+            model.read(preview=True)
+            assert requests.get(timeout=1) == {"command": "preview"}
+            model.read(preview=False)
+            assert model.latest_preview == {}
+            # Allow one in-flight request to finish as the pause takes effect.
+            while not requests.empty():
+                requests.get_nowait()
+            with pytest.raises(queue.Empty):
+                requests.get(timeout=0.05)
+    finally:
+        model.preview_stop.set()
+        model.preview_requested.set()
+        thread.join(timeout=1)
+    assert not thread.is_alive()

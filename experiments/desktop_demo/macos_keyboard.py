@@ -22,7 +22,7 @@ def ax_geometry(value, kind):
     return None
 
 
-def panel_rect(element, fallback, size="medium"):
+def panel_rect(element, fallback, size="small", placement="auto"):
     # AX uses a top-left origin on the primary display; Cocoa uses bottom-left.
     screens = UI.NSScreen.screens()
     top = UI.NSMaxY(screens[0].frame())
@@ -46,27 +46,33 @@ def panel_rect(element, fallback, size="medium"):
                 max(1, bounds.size.width),
                 bounds.size.height,
             )
-    anchor = caret or field or UI.NSMakeRect(fallback.x, fallback.y, 1, 1)
+    anchor = caret or field
+    screen_point = anchor or UI.NSMakeRect(fallback.x, fallback.y, 1, 1)
 
     def area(a, b):
         overlap = UI.NSIntersectionRect(a, b)
         return overlap.size.width * overlap.size.height
 
-    screen = max(screens, key=lambda screen: area(screen.frame(), anchor))
-    v = screen.visibleFrame()
-    scale = {"small": 0.88, "medium": 0.96, "large": 1.0}[size]
-    width = (v.size.width - 238) * scale
-    height = v.size.height * (0.38 + 0.10 * scale)
-    xs = (UI.NSMinX(v) + 12,)
-    ys = (UI.NSMinY(v) + 8, UI.NSMaxY(v) - height - 8)
-    candidates = [UI.NSMakeRect(x, y, width, height) for y in ys for x in xs]
-    return min(
-        candidates,
-        key=lambda rect: (
-            area(rect, UI.NSInsetRect(anchor, -8, -8)),
-            area(rect, field) if field else 0,
-        ),
+    screen = max(screens, key=lambda screen: area(screen.frame(), screen_point))
+    return placement_rect(screen.visibleFrame(), anchor, size, placement)
+
+
+def placement_rect(visible, anchor, size, placement):
+    width_scale, height_scale = {
+        "small": (0.86, 0.37),
+        "medium": (0.94, 0.45),
+        "large": (1.0, 0.48),
+    }[size]
+    # Leave space for the expanded right rail and keep the keyboard centered.
+    width_budget = max(visible.size.width * 0.6, visible.size.width - 446)
+    width = width_budget * width_scale
+    height = visible.size.height * height_scale
+    above = placement == "top" or (
+        placement == "auto" and anchor is not None and UI.NSMidY(anchor) < UI.NSMidY(visible)
     )
+    x = UI.NSMidX(visible) - width / 2
+    y = UI.NSMaxY(visible) - height - 8 if above else UI.NSMinY(visible) + 8
+    return UI.NSMakeRect(x, y, width, height)
 
 
 KEY_CODES = {"backspace": 51, "delete_word": 51, "enter": 36}
@@ -131,10 +137,13 @@ class KeyboardPanel(UI.NSPanel):
 
 
 class FocusKeyboard:
-    def __init__(self, suggester, suggestions_enabled, size=lambda: "medium"):
+    def __init__(
+        self, suggester, suggestions_enabled, size=lambda: "small", position=lambda: "auto"
+    ):
         self.suggester = suggester
         self.suggestions_enabled = suggestions_enabled
         self.size = size
+        self.position = position
         self.dictate = None
         self.prefix = ""
         self.options = []
@@ -206,7 +215,7 @@ class FocusKeyboard:
         self.prefix = ""
         self.shift = self.symbols = False
         self.fallback = UI.NSEvent.mouseLocation()
-        self.build()
+        self.build(reposition=True)
         return True
 
     def stow(self):
@@ -221,10 +230,14 @@ class FocusKeyboard:
         if self.focused() != self.target:
             self.stow()
             return
-        size, show = self.size(), self.suggestions_enabled()
+        reposition = self.size() != self.panel_size or self.position() != self.panel_position
         options = self.suggestions()
-        if size != self.panel_size or show != self.show_suggestions or self.options != options:
-            self.build(options=options)
+        if (
+            reposition
+            or self.suggestions_enabled() != self.show_suggestions
+            or self.options != options
+        ):
+            self.build(options=options, reposition=reposition)
 
     def key_at(self, x, y, height):
         if self.target is None or not self.panel or not self.panel.isVisible():
@@ -242,10 +255,14 @@ class FocusKeyboard:
                 return str(button.identifier())
         return None
 
-    def build(self, options=None):
+    def build(self, options=None, *, reposition=False):
         self.panel_size = self.size()
+        self.panel_position = self.position()
         self.show_suggestions = self.suggestions_enabled()
-        rect = panel_rect(self.target[1], self.fallback, self.panel_size)
+        if reposition or self.panel is None:
+            rect = panel_rect(self.target[1], self.fallback, self.panel_size, self.panel_position)
+        else:
+            rect = self.panel.frame()
         width, height = rect.size
         if self.panel is None:
             self.panel = KeyboardPanel.alloc().initWithContentRect_styleMask_backing_defer_(

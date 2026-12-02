@@ -72,20 +72,18 @@ class Engine:
         try:
             import cv2
 
-            from .smoothing import SOURCE_HASHES, StreamFilter
-
             self.cv2 = cv2
             self.pair = self.create_extractor()
             self.mapping = Ridge(standardize=True)
-            self.smoothing = StreamFilter()
+            self.smoothing, filter_name, filter_hashes = self.create_smoothing()
             self.frame_id = 0
             self.metadata = dict(
                 model=self.model_description,
                 model_id=self.model_id,
                 camera_index=camera_index,
                 provenance=self.pair.provenance,
-                filter="HeuristicFilter look_ahead3",
-                filter_source_sha256=SOURCE_HASHES,
+                filter=filter_name,
+                filter_source_sha256=filter_hashes,
                 calibration="13 targets with 20 standard or 10 quick samples per target",
                 limitations=[
                     "Lateral head translation can cause large bias; recalibrate after repositioning.",
@@ -113,6 +111,11 @@ class Engine:
     shares_face_landmarker = False
     model_description = "UniGaze B16 joint + standardized Ridge alpha0.1"
     model_limitations = ("MGaze supplies face matching and eligibility.",)
+
+    def create_smoothing(self):
+        from .smoothing import SOURCE_HASHES, StreamFilter
+
+        return StreamFilter(), "HeuristicFilter look_ahead3", SOURCE_HASHES
 
     def create_extractor(self):
         from .paired import PairedExtractor
@@ -288,19 +291,22 @@ class HeadEngine(Engine):
         self.shares_face_landmarker = os.environ.get("EYE_TRACKER_DUAL_MEDIAPIPE") != "1"
         self.signal = signal  # "ray" or "nose", chosen in Settings before the camera starts
         super().__init__(camera_index)
-        from experiments.head_pointer.desktop import FILTER, HeadFilter, RecentredMapping
+        from experiments.head_pointer.desktop import RecentredMapping
 
         self.mapping = RecentredMapping(self.mapping)
-        self.smoothing = HeadFilter()
         self.metadata.update(
-            filter=f"One Euro min_cutoff {FILTER.min_cutoff} Hz, beta {FILTER.beta} (Issue #158)",
-            filter_source_sha256=None,
             face_landmarker="shared" if self.shares_face_landmarker else "dual",
             pointer_signal=self.signal,
         )
         self.metadata["limitations"] = [
             line for line in self.metadata["limitations"] if "Lateral head" not in line
         ]
+
+    def create_smoothing(self):
+        from experiments.head_pointer.desktop import FILTER, HeadFilter
+
+        name = f"One Euro min_cutoff {FILTER.min_cutoff} Hz, beta {FILTER.beta} (Issue #158)"
+        return HeadFilter(), name, None
 
     def create_extractor(self):
         from experiments.head_pointer.desktop import HeadLandmarks

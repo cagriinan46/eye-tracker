@@ -337,3 +337,40 @@ def test_head_mode_uses_the_nose_tip_and_the_old_setting_is_ignored(tmp_path, mo
         pass
     api.close()
     assert seen == {"model_name": "head", "head_signal": "nose"}
+
+
+@pytest.mark.parametrize(("signal", "matrix"), [("nose", False), ("ray", True)])
+def test_head_landmarker_requests_pose_matrix_only_for_ray(monkeypatch, tmp_path, signal, matrix):
+    import sys
+    from unittest.mock import Mock
+
+    model = tmp_path / "face.task"
+    model.touch()
+    options = Mock()
+    vision = SimpleNamespace(
+        FaceLandmarkerOptions=options,
+        RunningMode=SimpleNamespace(VIDEO=1),
+        FaceLandmarker=Mock(),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "mediapipe",
+        SimpleNamespace(
+            __version__="test", tasks=SimpleNamespace(vision=vision, BaseOptions=Mock())
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace())
+    desktop.HeadLandmarks(model, blendshapes=True, signal=signal)
+    assert options.call_args.kwargs["output_facial_transformation_matrixes"] is matrix
+    assert options.call_args.kwargs["output_face_blendshapes"] is True
+
+
+def test_head_initializes_one_euro_without_importing_the_gaze_filter(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "experiments.unigaze.smoothing", None)
+    engine = HeadEngine.__new__(HeadEngine)
+    smoothing, name, hashes = engine.create_smoothing()
+    assert isinstance(smoothing, desktop.HeadFilter)
+    assert name.startswith("One Euro")
+    assert hashes is None

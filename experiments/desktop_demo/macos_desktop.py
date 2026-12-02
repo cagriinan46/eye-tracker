@@ -189,7 +189,8 @@ class MacOSDesktop:
         keyboard = FocusKeyboard(
             self.api._keyboard_suggester(),
             self.api._word_suggestions_enabled,
-            self.api.keyboard_size,
+            self.api.desktop_keyboard_size,
+            self.api.keyboard_position,
         )
         head = getattr(self.api, "supports_recentre", lambda: False)()
         self.toolbar = Toolbar(
@@ -381,6 +382,13 @@ class MacOSDesktop:
             None if cursor is None else tuple(round(v) for v in cursor),
             None if rewind is None else round(rewind),
         )
+        if (
+            action in ("left", "right", "double")
+            and self.toolbar.head_mode
+            and self.toolbar.active_mode in ("left", "right")
+        ):
+            # A gesture click supersedes the pending dwell click.
+            self.toolbar.cancel_mode()
         if action in ("left", "right"):
             self.toolbar.click(action, point)
         elif action == "double":

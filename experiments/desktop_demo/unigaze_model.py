@@ -26,6 +26,7 @@ class CameraModel:
         self.preview_sock = None
         self.preview_thread = None
         self.preview_stop = threading.Event()
+        self.preview_requested = threading.Event()
         self.preview_lock = threading.Lock()
         self.latest_preview = {}
         self.raw_point = None
@@ -98,11 +99,15 @@ class CameraModel:
     def _preview_loop(self):
         try:
             while not self.preview_stop.is_set():
+                self.preview_requested.wait()
+                if self.preview_stop.is_set():
+                    break
                 started = time.monotonic()
                 send(self.preview_sock, {"command": "preview"})
                 value, _ = receive(self.preview_sock, cancelled=self.preview_stop.is_set, timeout=2)
                 with self.preview_lock:
-                    self.latest_preview = value
+                    if self.preview_requested.is_set():
+                        self.latest_preview = value
                 self.preview_stop.wait(max(0, 1 / 60 - (time.monotonic() - started)))
         except (OSError, EOFError, ValueError):
             with self.preview_lock:
@@ -131,6 +136,12 @@ class CameraModel:
             timing=bool(getattr(self, "collect_timing", False)),
             blink=self.desktop_blink,
         )
+        with self.preview_lock:
+            if preview:
+                self.preview_requested.set()
+            else:
+                self.preview_requested.clear()
+                self.latest_preview = {}
         self.last_timing = r.get("timing")
         self.eligibility_reason = r.get("eligibility_reason", "unknown")
         self.raw_point = r["raw_point"]
@@ -156,6 +167,7 @@ class CameraModel:
 
     def close(self):
         self.preview_stop.set()
+        self.preview_requested.set()
         if self.preview_sock is not None:
             try:
                 self.preview_sock.shutdown(socket.SHUT_RDWR)

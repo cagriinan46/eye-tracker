@@ -11,6 +11,8 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "reduced_motion": False,
         "word_suggestions": True,
         "keyboard_size": "medium",
+        "desktop_keyboard_size": "small",
+        "keyboard_position": "auto",
         "wink_left": "left",
         "wink_right": "right",
         "smile": "left",
@@ -45,6 +47,8 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "reduced_motion": True,
         "word_suggestions": True,
         "keyboard_size": "medium",
+        "desktop_keyboard_size": "small",
+        "keyboard_position": "auto",
         "wink_left": "left",
         "wink_right": "right",
         "smile": "left",
@@ -105,3 +109,14 @@ def test_preferences_write_failure_keeps_previous_settings_and_calibration(tmp_p
     assert api.snapshot()["preferences"]["theme"] == "lavender"
     assert api.snapshot()["phase"] == "ready"
     assert api.snapshot()["can_demo"]
+
+
+def test_legacy_explicit_large_size_is_preserved_for_desktop(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"keyboard_size":"large"}')
+    api = DesktopAPI(preferences_path=path)
+    assert api.desktop_keyboard_size() == "large"
+    assert api.command("preferences", {"desktop_keyboard_size": "small"})["ok"]
+    assert api.desktop_keyboard_size() == "small"
+    assert api.keyboard_size() == "large"
+    api.close()

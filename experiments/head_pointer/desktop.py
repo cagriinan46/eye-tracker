@@ -77,7 +77,7 @@ class HeadLandmarks:
             base_options=mediapipe.tasks.BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,
             num_faces=2 if blendshapes else 1,
-            output_facial_transformation_matrixes=True,
+            output_facial_transformation_matrixes=signal == "ray",
             output_face_blendshapes=blendshapes,
         )
         self.detector = vision.FaceLandmarker.create_from_options(options)

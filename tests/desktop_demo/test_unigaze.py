@@ -485,3 +485,13 @@ def test_preview_requests_pause_and_resume_with_visibility(monkeypatch):
         model.preview_requested.set()
         thread.join(timeout=1)
     assert not thread.is_alive()
+
+
+def test_full_hd_preview_fits_the_local_packet_budget():
+    from experiments.unigaze.preview import camera_jpeg_url
+
+    cv2 = pytest.importorskip("cv2")
+    frame = np.random.default_rng(7).integers(0, 256, (1080, 1920, 3), dtype=np.uint8)
+    preview = camera_jpeg_url(cv2, frame)
+    assert preview.startswith("data:image/jpeg;base64,")
+    assert len(preview) < 990_000

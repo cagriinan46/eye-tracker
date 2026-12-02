@@ -18,12 +18,14 @@ from eye_tracker.app.semantic_preview import PreviewFeed
 from eye_tracker.intent.targets import TargetRect
 from eye_tracker.platform_adapters.macos_accessibility import MacOSAccessibility
 from eye_tracker.platform_adapters.macos_outline import _screen_matches
+from eye_tracker.platform_adapters.macos_workspace import open_mission_control
 
 from .desktop_gaze_filter import DesktopGazeFilter
 from .eye_gestures import FACE_GESTURES, EyeGestures
 from .hold_key import R_KEY_CODE, HoldKey
 from .macos_keyboard import FocusKeyboard, WebAccessibility
 from .macos_targets import Dock, window_targets
+from .macos_theme import palette_for
 from .macos_toolbar import SCROLL_STOP_HINTS, Toolbar, nonactivating_panel
 from .ring_magnet import RingMagnet
 
@@ -136,6 +138,7 @@ class MacOSDesktop:
         self.window, self.api = window, api
         self.toolbar = self.ring = self.feed = None
         self.closed = False
+        self.window_hidden_for_desktop = False
         self.escape_down = False
         self.recentre_key = HoldKey()
         self.gestures = EyeGestures()
@@ -153,9 +156,16 @@ class MacOSDesktop:
 
     def native_page(self, page):
         self.api.request_native_page(page)
-        native = self.window.native
-        native.makeKeyAndOrderFront_(None)
+        self.show_app_window()
+
+    def show_app_window(self):
+        self.window.native.makeKeyAndOrderFront_(None)
+        self.window_hidden_for_desktop = False
         UI.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+
+    def handoff_to_desktop(self):
+        self.window.native.orderOut_(None)
+        self.window_hidden_for_desktop = True
 
     def prepare(self):
         if not AX.AXIsProcessTrusted():
@@ -182,7 +192,12 @@ class MacOSDesktop:
         view.setWantsLayer_(True)
         self.ring_layer = view.layer()
         self.ring_layer.setCornerRadius_(RING_RADIUS)
-        self.ring_layer.setBorderColor_(UI.NSColor.whiteColor().CGColor())
+
+        def theme():
+            return self.api_pref("theme", "lavender")
+
+        self.ring_palette = palette_for(theme())
+        self.ring_layer.setBorderColor_(self.ring_palette.accent.CGColor())
         self.ring_layer.setBorderWidth_(2)
         self.ring.setContentView_(view)
 
@@ -191,6 +206,7 @@ class MacOSDesktop:
             self.api._word_suggestions_enabled,
             self.api.desktop_keyboard_size,
             self.api.keyboard_position,
+            theme=theme,
         )
         head = getattr(self.api, "supports_recentre", lambda: False)()
         self.toolbar = Toolbar(
@@ -200,6 +216,10 @@ class MacOSDesktop:
             keyboard,
             recentre=(lambda: self.api.command("recentre").get("ok", False)) if head else None,
             head_mode=head,
+            theme=theme,
+            switch_workspace=open_mission_control,
+            reduced_motion=lambda: self.api_pref("reduced_motion", False),
+            mouth_scroll=lambda: self.api.wink_actions().get("mouth_open") == "scroll",
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
         )
         self.gestures.reset()
@@ -249,6 +269,8 @@ class MacOSDesktop:
         self.aim.reset()
         self.cursor.reset()
         self.magnet.reset()
+        if self.window_hidden_for_desktop and not self.closed:
+            self.show_app_window()
 
     def display(self, now, aim, assisted):
         cursor = self.cursor.update(now, assisted)
@@ -419,6 +441,9 @@ class MacOSDesktop:
         point = self.fixation.update(stamp, raw)
         aim = self.aim.update(now, point) if point is not None else None
         owned = self.toolbar.tick(stamp, now, point, closed is True, self.last_cursor)
+        if self.ring_palette is not self.toolbar.palette:
+            self.ring_palette = self.toolbar.palette
+            self.ring_layer.setBorderColor_(self.ring_palette.accent.CGColor())
         pressed = any(Quartz.CGEventSourceButtonState(HID, button) for button in (0, 1, 2))
         if not owned and not pressed:
             owned = self.toolbar.desktop_gaze(
@@ -496,6 +521,8 @@ class MacOSDesktop:
                     else:
                         if self.toolbar is None:
                             self.prepare()
+                        if self.api.take_desktop_handoff():
+                            self.handoff_to_desktop()
                         now = time.monotonic()
                         if now >= self.next_screen_check:
                             self.next_screen_check = now + 0.4

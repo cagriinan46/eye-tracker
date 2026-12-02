@@ -25,7 +25,6 @@ DEFAULTS = {
     "mouth_open_enabled": True,
     "pucker_enabled": False,
     "brows_enabled": True,
-    "scroll_stop": "long_blink",
     "calibration_check": False,
     "magnet_strength": "medium",
     "face_hold": True,
@@ -58,8 +57,8 @@ GESTURE_TIMES = {
 SENSITIVITIES = ("low", "medium", "high")
 # Desktop magnet strength (Issue #160): "off" or a RingMagnet level.
 MAGNET_STRENGTHS = ("off", "weak", "medium", "strong")
-SCROLL_STOPS = ("long_blink", "smile", "wink_right", "wink_left", "mouth_open", "pucker", "brows")
 KEYBOARD_SIZES = ("small", "medium", "large")
+THEMES = ("lavender", "sunflower", "sage", "dark", "atlas", "copper", "ocean", "plum")
 DEFAULT_PATH = Path.home() / ".eye-tracker" / "desktop-preferences.json"
 
 
@@ -76,6 +75,7 @@ def validated(values):
         values.setdefault("magnet_strength", "medium" if magnet else "off")
     # The head-pointer choice left Settings (Fatih, 2026-12-01: nose tip for now).
     values.pop("head_signal", None)
+    values.pop("scroll_stop", None)  # replaced by the scroll toggle and long closure
     if set(values) - DEFAULTS.keys():
         raise ValueError("Geçersiz görünüm ayarı.")
     for key in GESTURE_KEYS:
@@ -89,7 +89,7 @@ def validated(values):
     if values.get("keyboard_size") in ("small", "large"):
         values.setdefault("desktop_keyboard_size", values["keyboard_size"])
     result = DEFAULTS | values
-    if result["theme"] not in ("lavender", "sunflower", "sage", "dark"):
+    if result["theme"] not in THEMES:
         raise ValueError("Geçersiz renk teması.")
     if type(result["reduced_motion"]) is not bool:
         raise ValueError("Hareket ayarı açık veya kapalı olmalı.")
@@ -106,8 +106,6 @@ def validated(values):
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
     if result["magnet_strength"] not in MAGNET_STRENGTHS:
         raise ValueError("Geçersiz mıknatıs gücü.")
-    if result["scroll_stop"] not in SCROLL_STOPS:
-        raise ValueError("Geçersiz kaydırma durdurma hareketi.")
     if result["wink_sensitivity"] not in SENSITIVITIES:
         raise ValueError("Geçersiz göz kırpma hassasiyeti.")
     for key, (low, high) in GESTURE_TIMES.items():

@@ -73,9 +73,13 @@ the window and camera session available.
 - **Klavye / Türkçe dikte**: focus an editable field in another app, then
   explicitly open the keyboard or start dictation. The keyboard uses the same
   optional local word suggestions as the practice screen. Dictation requires
-  microphone permission, FFmpeg, and the prepared multilingual Whisper Tiny
-  files (`tiny.pt` and `speech-runtime/`) under
-  `~/.eye-tracker/dictation` or `EYE_TRACKER_DICTATION_DIR`. Raw audio stays in memory.
+  microphone permission, FFmpeg, and the local `speech-runtime/` under
+  `~/.eye-tracker/dictation` or `EYE_TRACKER_DICTATION_DIR`. To enable the better
+  Turkish transcription model, place the official OpenAI
+  [multilingual Whisper Small checkpoint](https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt)
+  in that directory as `small.pt`. If Small is absent or fails verification,
+  dictation uses an existing, verified `tiny.pt` checkpoint.
+  Turkish transcription runs locally and raw audio stays in memory.
 - **Dock** lists pinned and running apps. **Kalibrasyon** returns to the same
   app's calibration. **Ayarlar** opens the main settings while desktop control
   remains active. **Duraklat** leaves only the resume affordance.
@@ -440,7 +444,7 @@ are unmeasured. Windows is not supported.
   to 10 s; the local Whisper text is appended to the in-app text.
 - **Dictation setup on Fatih's Mac (2026-11-28, outside the repository):**
   - `~/.eye-tracker/dictation/tiny.pt`, downloaded from OpenAI's public URL;
-    SHA-256 `65147644…ce22b9` matches `WEIGHT_SHA`.
+    SHA-256 `65147644…ce22b9` is the legacy Tiny checksum.
   - `speech-runtime/`: the `whisper/` package files from
     openai-whisper 20250625 (its sdist could not build without
     `pkg_resources`), plus tiktoken 0.9.0, more-itertools 10.5.0 and regex

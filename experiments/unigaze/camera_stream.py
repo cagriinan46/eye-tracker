@@ -56,9 +56,9 @@ class LatestCamera:
                 raise RuntimeError("Kameradan yeni kare alınamadı.")
             return self.latest
 
-    def preview(self):
+    def preview(self, sample=None):
         with self.condition:
-            latest = self.latest
+            latest = self.latest if sample is None else sample
             timestamps = tuple(self.timestamps)
             if (
                 self.error

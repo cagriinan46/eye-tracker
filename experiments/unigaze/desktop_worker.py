@@ -94,18 +94,21 @@ class Engine:
             self.cap = cv2.VideoCapture(camera_index, cv2.CAP_AVFOUNDATION)
             if not self.cap.isOpened():
                 raise RuntimeError("Kamera açılamadı. Kamera iznini kontrol et.")
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            width, height = self.camera_size
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
             self.cap.set(cv2.CAP_PROP_FPS, 30)
             from .camera_stream import LatestCamera
-            from .preview import jpeg_url
+            from .preview import camera_jpeg_url
 
-            self.stream = LatestCamera(self.cap, lambda frame: jpeg_url(cv2, frame[:, ::-1]))
+            self.stream = LatestCamera(self.cap, lambda frame: camera_jpeg_url(cv2, frame[:, ::-1]))
             self.blinks = BlinkStream(self.stream, cv2, external=self.shares_face_landmarker)
         except BaseException:
             self.close()
             raise
 
+    camera_size = (640, 480)
+    show_eye_preview = True
     minimum_eye_open = 0.10
     # True when the engine's own Face Landmarker also yields the gesture blendshapes.
     shares_face_landmarker = False
@@ -137,7 +140,7 @@ class Engine:
 
     def process_frame(self, frame, captured_ns, preview=False):
         features, eyes, reason = self.observe(frame, captured_ns)
-        if preview:
+        if preview and self.show_eye_preview:
             from .preview import eye_view
 
             crop = eye_view(self.cv2, frame, eyes)
@@ -275,11 +278,12 @@ class MPIIFaceEngine(Engine):
 
 
 class HeadEngine(Engine):
-    """Head cursor (Issue #160): RAY from MediaPipe, same Ridge and app calibration."""
+    """MediaPipe head pointer with personal screen calibration."""
 
     model_id = "head"
+    camera_size = (1920, 1080)
+    show_eye_preview = False
     minimum_eye_open = 0.16
-    model_description = "Head RAY (MediaPipe transformation matrix) + standardized Ridge alpha0.1"
     model_limitations = (
         "Point the nose, not the eyes, at calibration dots and targets.",
         "Recentre by holding R; recalibrate after large changes in seating.",
@@ -289,7 +293,9 @@ class HeadEngine(Engine):
         # One Face Landmarker per frame gives both the head pose and the gesture
         # scores. EYE_TRACKER_DUAL_MEDIAPIPE=1 restores the separate gesture one.
         self.shares_face_landmarker = os.environ.get("EYE_TRACKER_DUAL_MEDIAPIPE") != "1"
-        self.signal = signal  # "ray" or "nose", chosen in Settings before the camera starts
+        self.signal = signal
+        source = "nose tip" if signal == "nose" else "RAY"
+        self.model_description = f"Head {source} (MediaPipe) + standardized Ridge alpha0.1"
         super().__init__(camera_index)
         from experiments.head_pointer.desktop import RecentredMapping
 
@@ -331,6 +337,27 @@ class HeadEngine(Engine):
         # not depend on the eyes, so only a bilateral closure pauses the cursor.
         self.eyes_closed = None if ratios is None else closure is True
         return features, eyes, reason
+
+    def process_frame(self, frame, captured_ns, preview=False):
+        response = super().process_frame(frame, captured_ns, preview)
+        if preview:
+            from experiments.head_pointer.desktop import mirrored_preview_points
+
+            sample = (self.last_capture, captured_ns, frame)
+            self.face_preview = (sample, mirrored_preview_points(self.pair.last_landmarks))
+        else:
+            self.face_preview = None
+        return response
+
+    def preview_snapshot(self):
+        face = getattr(self, "face_preview", None)
+        if face is None:
+            return self.stream.preview()
+        sample, points = face
+        snapshot = self.stream.preview(sample)
+        if points and snapshot["preview"] is not None:
+            snapshot["face_preview"] = points
+        return snapshot
 
     def recentre(self):
         recentred = self.mapping.recentre()

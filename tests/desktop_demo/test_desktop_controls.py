@@ -166,3 +166,29 @@ def test_lost_face_does_not_confirm_or_bridge_blinks():
     assert c.update(1.72, "target", None) == "idle"
     for stamp, closed in ((1.75, True), (1.81, False)):
         assert c.update(stamp, "target", closed) != "confirmed"
+
+
+def test_desktop_handoff_can_be_requested_again_from_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr("experiments.desktop_demo.runtime.sys.platform", "darwin")
+    api = DesktopAPI(output=tmp_path)
+    try:
+        api._camera = "ready"
+        api._session.start_calibration([1200, 800, 0, 0, 2])
+        api._session.calibrated = True
+        api._session.transition("ready")
+        assert api.command("desktop_start")["ok"]
+        assert api.take_desktop_handoff()
+        assert not api.take_desktop_handoff()
+
+        api.request_native_page("settings")
+        assert api.desktop_running()
+        assert not api.take_desktop_handoff()
+        assert api.command("desktop_start")["ok"]
+        assert api.take_desktop_handoff()
+        assert api.desktop_running() and api._session.calibrated
+
+        assert api.command("desktop_start")["ok"]
+        assert api.command("desktop_stop")["ok"]
+        assert not api.take_desktop_handoff()
+    finally:
+        api.close()

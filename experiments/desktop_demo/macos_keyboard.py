@@ -7,6 +7,7 @@ import ApplicationServices as AX
 import Quartz
 
 from .keyboard import LETTER_ROWS, SUGGESTION_SLOTS, SYMBOL_ROWS, is_word_character, turkish_upper
+from .macos_theme import palette_for
 
 
 def attribute(element, name):
@@ -59,7 +60,7 @@ def panel_rect(element, fallback, size="small", placement="auto"):
 
 def placement_rect(visible, anchor, size, placement):
     width_scale, height_scale = {
-        "small": (0.86, 0.37),
+        "small": (0.82, 0.34),
         "medium": (0.94, 0.45),
         "large": (1.0, 0.48),
     }[size]
@@ -76,6 +77,7 @@ def placement_rect(visible, anchor, size, placement):
 
 
 KEY_CODES = {"backspace": 51, "delete_word": 51, "enter": 36}
+MAX_WORD_LENGTH = 64
 # Chromium browsers expose web-page elements (e.g. the YouTube search box) to
 # Accessibility only after an assistive tool sets AXEnhancedUserInterface, as
 # VoiceOver does. Verified on Brave 2026-11-28: before, only the address bar was
@@ -138,14 +140,21 @@ class KeyboardPanel(UI.NSPanel):
 
 class FocusKeyboard:
     def __init__(
-        self, suggester, suggestions_enabled, size=lambda: "small", position=lambda: "auto"
+        self,
+        suggester,
+        suggestions_enabled,
+        size=lambda: "small",
+        position=lambda: "auto",
+        theme=lambda: "lavender",
     ):
         self.suggester = suggester
         self.suggestions_enabled = suggestions_enabled
         self.size = size
         self.position = position
+        self.theme = theme
         self.dictate = None
         self.prefix = ""
+        self.current_word = ""
         self.options = []
         self.system = AX.AXUIElementCreateSystemWide()
         AX.AXUIElementSetMessagingTimeout(self.system, 0.1)
@@ -181,6 +190,8 @@ class FocusKeyboard:
 
     def prefix_at_caret(self):
         """Check only the panel's typed prefix and the character before it."""
+        if len(self.prefix) > MAX_WORD_LENGTH:
+            return False
         selected = attribute(self.target[1], "AXSelectedTextRange")
         caret = ax_geometry(selected, AX.kAXValueCFRangeType)
         if caret is None:
@@ -199,13 +210,53 @@ class FocusKeyboard:
             return False
         return len(value) == len(self.prefix) or not is_word_character(value[0])
 
-    def suggestions(self):
-        if not self.suggestions_enabled() or not self.prefix_at_caret():
-            return []
-        options = self.suggester.suggest(self.prefix)
-        if self.prefix[:1].isupper() or (not self.prefix and self.shift):
-            return [turkish_upper(word[0]) + word[1:] for word in options]
-        return options
+    def caret_word(self):
+        """Read a bounded word fragment and tell whether a completion can append to it."""
+        element = self.target[1]
+        selected = attribute(element, "AXSelectedTextRange")
+        caret = ax_geometry(selected, AX.kAXValueCFRangeType)
+        if caret is None:
+            return None
+        location, length = caret
+        if length or location < 0:
+            return "", False
+        word = ""
+        if location:
+            size = min(location, MAX_WORD_LENGTH + 1)
+            span = AX.AXValueCreate(AX.kAXValueCFRangeType, (location - size, size))
+            error, value = AX.AXUIElementCopyParameterizedAttributeValue(
+                element, "AXStringForRange", span, None
+            )
+            if error or not isinstance(value, str):
+                return None
+            start = len(value)
+            while start and is_word_character(value[start - 1]):
+                start -= 1
+            word = value[start:]
+            if len(word) > MAX_WORD_LENGTH or (not start and location > size):
+                return "", False
+        next_span = AX.AXValueCreate(AX.kAXValueCFRangeType, (location, 1))
+        error, next_character = AX.AXUIElementCopyParameterizedAttributeValue(
+            element, "AXStringForRange", next_span, None
+        )
+        at_end = error or not isinstance(next_character, str) or not next_character
+        return word, bool(at_end or not is_word_character(next_character[0]))
+
+    def suggestion_content(self):
+        if not self.suggestions_enabled():
+            return "", []
+        context = self.caret_word()
+        if context is None:
+            if not self.prefix_at_caret():
+                return "", []
+            context = self.prefix, True
+        word, at_end = context
+        if not at_end:
+            return word, []
+        options = self.suggester.suggest(word, limit=SUGGESTION_SLOTS - 1)
+        if word[:1].isupper() or (not word and self.shift):
+            options = [turkish_upper(word[0]) + word[1:] for word in options]
+        return word, options
 
     def reveal(self):
         target = self.focused()
@@ -231,13 +282,18 @@ class FocusKeyboard:
             self.stow()
             return
         reposition = self.size() != self.panel_size or self.position() != self.panel_position
-        options = self.suggestions()
+        if not self.suggestions_enabled():
+            self.prefix = ""
+        current_word, options = self.suggestion_content()
         if (
             reposition
             or self.suggestions_enabled() != self.show_suggestions
             or self.options != options
+            or self.current_word != current_word
         ):
-            self.build(options=options, reposition=reposition)
+            self.build(suggestion_content=(current_word, options), reposition=reposition)
+        else:
+            self.apply_theme()
 
     def key_at(self, x, y, height):
         if self.target is None or not self.panel or not self.panel.isVisible():
@@ -245,7 +301,7 @@ class FocusKeyboard:
         frame = self.panel.frame()
         x -= frame.origin.x
         y = height - y - frame.origin.y
-        for button in self.panel.contentView().subviews():
+        for button in self.keys.values():
             r = button.frame()
             if (
                 button.isEnabled()
@@ -255,7 +311,7 @@ class FocusKeyboard:
                 return str(button.identifier())
         return None
 
-    def build(self, options=None, *, reposition=False):
+    def build(self, suggestion_content=None, *, reposition=False):
         self.panel_size = self.size()
         self.panel_position = self.position()
         self.show_suggestions = self.suggestions_enabled()
@@ -287,13 +343,7 @@ class FocusKeyboard:
         self.panel.setFrame_display_(rect, True)
         view = UI.NSView.alloc().initWithFrame_(UI.NSMakeRect(0, 0, width, height))
         view.setWantsLayer_(True)
-        view.layer().setCornerRadius_(18)
-        view.layer().setBackgroundColor_(
-            UI.NSColor.colorWithSRGBRed_green_blue_alpha_(0.04, 0.07, 0.10, 0.72).CGColor()
-        )
-        view.layer().setBorderColor_(
-            UI.NSColor.colorWithSRGBRed_green_blue_alpha_(0.67, 0.81, 0.88, 0.42).CGColor()
-        )
+        view.layer().setCornerRadius_(16)
         view.layer().setBorderWidth_(1)
         self.panel.setContentView_(view)
         rows = SYMBOL_ROWS if self.symbols else LETTER_ROWS
@@ -312,10 +362,18 @@ class FocusKeyboard:
                 ("hide", "Kapat", 1.2),
             ]
         )
-        self.options = self.suggestions() if options is None else options
+        self.current_word, self.options = (
+            self.suggestion_content() if suggestion_content is None else suggestion_content
+        )
         if self.show_suggestions:
-            padded = self.options + [""] * (SUGGESTION_SLOTS - len(self.options))
-            lines.insert(0, [(f"sug{i}", word, 1) for i, word in enumerate(padded)])
+            padded = self.options + [""] * (SUGGESTION_SLOTS - 1 - len(self.options))
+            lines.insert(
+                0,
+                [("current-word", self.current_word, 1)]
+                + [(f"sug{i}", word, 1) for i, word in enumerate(padded)],
+            )
+        self.keys = {}
+        self.word_label = self.word_background = None
         step = (height - 12) / len(lines)
         for index, row in enumerate(lines):
             if not row:
@@ -323,6 +381,30 @@ class FocusKeyboard:
             unit = (width - 16) / sum(weight for _, _, weight in row)
             x = 8
             for key, label, weight in row:
+                rect = UI.NSMakeRect(
+                    x + 2, height - 6 - (index + 1) * step, unit * weight - 4, step - 4
+                )
+                x += unit * weight
+                if key == "current-word":
+                    self.word_background = UI.NSView.alloc().initWithFrame_(rect)
+                    self.word_background.setWantsLayer_(True)
+                    self.word_background.layer().setCornerRadius_(8)
+                    self.word_background.layer().setBorderWidth_(1)
+                    self.word_label = UI.NSTextField.labelWithString_(label or "…")
+                    self.word_label.setFont_(
+                        UI.NSFont.systemFontOfSize_weight_(14, UI.NSFontWeightSemibold)
+                    )
+                    self.word_label.setAlignment_(UI.NSTextAlignmentCenter)
+                    self.word_label.cell().setLineBreakMode_(UI.NSLineBreakByTruncatingTail)
+                    self.word_label.setAccessibilityLabel_(
+                        f"Yazılan kelime: {label}" if label else "Yazılan kelime"
+                    )
+                    self.word_label.setFrame_(
+                        ((5, (rect.size.height - 18) / 2), (rect.size.width - 10, 18))
+                    )
+                    self.word_background.addSubview_(self.word_label)
+                    view.addSubview_(self.word_background)
+                    continue
                 button = UI.NSButton.buttonWithTitle_target_action_(
                     label, self.panel, "keyClicked:"
                 )
@@ -331,34 +413,57 @@ class FocusKeyboard:
                 button.setBordered_(False)
                 button.setWantsLayer_(True)
                 button.layer().setCornerRadius_(8)
-                fill = (0.12, 0.25, 0.26) if key.startswith("sug") else (0.11, 0.15, 0.21)
-                button.layer().setBackgroundColor_(
-                    UI.NSColor.colorWithSRGBRed_green_blue_alpha_(
-                        *fill, 0.94 if label else 0.42
-                    ).CGColor()
+                font_size = 14 if key.startswith("sug") or len(label) > 2 else 22
+                button.setFont_(
+                    UI.NSFont.systemFontOfSize_weight_(font_size, UI.NSFontWeightSemibold)
                 )
-                button.setAttributedTitle_(
-                    UI.NSAttributedString.alloc().initWithString_attributes_(
-                        label,
-                        {
-                            UI.NSForegroundColorAttributeName: UI.NSColor.whiteColor(),
-                            UI.NSFontAttributeName: UI.NSFont.systemFontOfSize_weight_(
-                                20 if len(label) > 2 else 28, UI.NSFontWeightSemibold
-                            ),
-                        },
-                    )
-                )
-                button.setFrame_(
-                    UI.NSMakeRect(
-                        x + 2, height - 6 - (index + 1) * step, unit * weight - 4, step - 4
-                    )
-                )
+                button.cell().setLineBreakMode_(UI.NSLineBreakByTruncatingTail)
+                button.setFrame_(rect)
+                self.keys[key] = button
                 view.addSubview_(button)
-                x += unit * weight
+        self.palette = None
+        self.apply_theme()
         self.panel.orderFrontRegardless()
 
+    def apply_theme(self):
+        if not self.target or self.panel is None:
+            return
+        palette = palette_for(self.theme())
+        if self.palette is palette:
+            return
+        self.palette = palette
+        layer = self.panel.contentView().layer()
+        layer.setBackgroundColor_(palette.background.CGColor())
+        layer.setBorderColor_(palette.line.CGColor())
+        if self.word_background is not None:
+            self.word_background.layer().setBackgroundColor_(palette.background.CGColor())
+            self.word_background.layer().setBorderColor_(palette.line.CGColor())
+            self.word_label.setTextColor_(palette.muted)
+        for key, button in self.keys.items():
+            fill, ink = palette.surface, palette.text
+            if key == "enter":
+                fill, ink = palette.accent, palette.accent_ink
+            elif (
+                (key == "shift" and self.shift)
+                or (key == "page" and self.symbols)
+                or key.startswith("sug")
+            ):
+                fill, ink = palette.selected, palette.accent
+            button.layer().setBackgroundColor_(fill.CGColor())
+            button.setAttributedTitle_(
+                UI.NSAttributedString.alloc().initWithString_attributes_(
+                    button.title(),
+                    {UI.NSForegroundColorAttributeName: ink, UI.NSFontAttributeName: button.font()},
+                )
+            )
+
     def press(self, key):
-        if self.stopped or not self.target or self.focused() != self.target:
+        if (
+            key == "current-word"
+            or self.stopped
+            or not self.target
+            or self.focused() != self.target
+        ):
             return
         if key == "hide":
             self.stow()
@@ -378,16 +483,19 @@ class FocusKeyboard:
         # owns caret position, selection replacement, undo, and deletion.
         if key.startswith("sug"):
             slot = int(key[3:])
-            if self.options != self.suggestions() or slot >= len(self.options):
+            if (self.current_word, self.options) != self.suggestion_content() or slot >= len(
+                self.options
+            ):
                 self.build()
                 return
             word = self.options[slot]
-            char = word[len(self.prefix) :] + " "
-            self.suggester.remember(word)
+            char = word[len(self.current_word) :] + " "
+            if self.current_word == self.prefix:
+                self.suggester.remember(word)
             self.prefix = ""
         elif key in ("backspace", "delete_word"):
             char = ""
-            if key == "delete_word" or not self.prefix_at_caret():
+            if key == "delete_word" or not self.suggestions_enabled() or not self.prefix_at_caret():
                 self.prefix = ""
             else:
                 self.prefix = self.prefix[:-1]

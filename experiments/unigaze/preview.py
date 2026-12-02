@@ -10,6 +10,22 @@ def jpeg_url(cv2, image):
     return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii") if ok else None
 
 
+def camera_jpeg_url(cv2, image):
+    # Reserve room for base64 expansion and the other fields in the wire header.
+    budget = 740_000
+    while True:
+        for quality in (92, 84, 72, 60, 48):
+            ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+            if not ok:
+                return None
+            if data.nbytes <= budget:
+                return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+        height, width = image.shape[:2]
+        image = cv2.resize(
+            image, (max(1, width * 3 // 4), max(1, height * 3 // 4)), interpolation=cv2.INTER_AREA
+        )
+
+
 def eye_view(cv2, frame, eyes):
     tiles = []
     for points in eyes or []:

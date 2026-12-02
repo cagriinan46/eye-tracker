@@ -270,9 +270,11 @@ def test_shared_landmarker_uses_only_the_controlling_face() -> None:
     features, eyes, reason = landmarks.observe(np.zeros((480, 640, 3)), 1_000_000)
     assert reason == "valid" and features[0] == pytest.approx(3.0)  # the user's pose
     assert landmarks.last_blendshapes == (1_000_000, [near])
+    assert landmarks.last_landmarks is result.face_landmarks[1]
     result.face_landmarks, result.face_blendshapes = [], []
     assert landmarks.observe(np.zeros((480, 640, 3)), 2_000_000)[2] == "no_face"
     assert landmarks.last_blendshapes == (2_000_000, [])
+    assert landmarks.last_landmarks is None
 
 
 def test_nose_signal_uses_the_controlling_face_nose_tip() -> None:
@@ -374,3 +376,46 @@ def test_head_initializes_one_euro_without_importing_the_gaze_filter(monkeypatch
     assert isinstance(smoothing, desktop.HeadFilter)
     assert name.startswith("One Euro")
     assert hashes is None
+
+
+def test_head_requests_full_hd_and_bounds_inference_frame():
+    assert HeadEngine.camera_size == (1920, 1080)
+    assert desktop.inference_frame_size(1920, 1080) == (640, 360)
+    assert desktop.inference_frame_size(640, 480) == (640, 480)
+    assert desktop.inference_frame_size(320, 240) == (320, 240)
+
+
+def test_face_overlay_uses_the_same_frame_as_the_preview_image(monkeypatch):
+    from experiments.unigaze.desktop_worker import Engine
+
+    monkeypatch.setattr(Engine, "process_frame", lambda *args: {"features": [0.25, 0.6]})
+    worker = HeadEngine.__new__(HeadEngine)
+    worker.last_capture = 17
+    worker.pair = SimpleNamespace(
+        last_landmarks=[SimpleNamespace(x=0.25, y=0.6) for _ in range(478)]
+    )
+    worker.pair.last_landmarks[10] = SimpleNamespace(x=0.4, y=0.2)
+    preview_samples = []
+
+    def preview(sample=None):
+        preview_samples.append(sample)
+        return {"preview": "image"}
+
+    worker.stream = SimpleNamespace(preview=preview)
+    frame = object()
+    result = worker.process_frame(frame, 5_000_000_000, preview=True)
+    points = worker.preview_snapshot()["face_preview"]
+    assert preview_samples[-1] == (17, 5_000_000_000, frame)
+    assert result["features"] == [0.25, 0.6]
+    assert len(points) == len(desktop.PREVIEW_LANDMARK_INDICES) > 20
+    assert points[0] == [0.6, 0.2]
+    assert [0.75, 0.6] in points
+
+    worker.pair.last_landmarks = None
+    worker.last_capture = 18
+    worker.process_frame(frame, 5_300_000_000, preview=True)
+    assert "face_preview" not in worker.preview_snapshot()
+    assert preview_samples[-1] == (18, 5_300_000_000, frame)
+    worker.process_frame(frame, 5_300_000_000, preview=False)
+    assert "face_preview" not in worker.preview_snapshot()
+    assert preview_samples[-1] is None

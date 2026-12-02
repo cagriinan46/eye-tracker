@@ -4,6 +4,7 @@ const names={overview:'Genel bakış',notes:'Notlar',search:'Notlarda ara',title
 const targetEls=[...document.querySelectorAll('.web-target')];
 let appliedTrial=0;
 let api=null,state=null,lastToken=null,acknowledged=null,busy=false,geometryKey='',userBusy=false,errorToken=null,activePage='home',preferenceEpoch=0,preferenceSaving=false,nativePageBusy=false,lastDesktopError=null,wasDesktop=false;
+let cameraEpoch=0,cameraRequest=null,renderedModel=null,preview=null;
 function notice(message=''){ $('error').textContent=message; $('notice').classList.toggle('hidden',!message); }
 async function act(action,payload={}){
   if(userBusy)return;
@@ -19,7 +20,7 @@ async function command(action,payload={}){
   catch(e){notice('Uygulama bağlantısı kesildi. Pencereyi yeniden aç.');}
 }
 function regions(){return Object.fromEntries(targetEls.map(el=>{const r=el.getBoundingClientRect();return [el.dataset.control,[r.x/innerWidth,r.y/innerHeight,r.width/innerWidth,r.height/innerHeight]];}));}
-const pageLabels={home:'Ana sayfa',calibration:'Kalibrasyon',practice:'Bakışla seçim',settings:'Ayarlar',help:'Yardım'};
+const pageLabels={home:'Ana sayfa',settings:'Ayarlar',help:'Yardım'};
 function show(section){
   for(const id of ['preparation','ready','results','measurement','demo','keyboard']){
     $(id).classList.toggle('hidden',id!==section);
@@ -34,7 +35,6 @@ function page(name){
     if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');
   }
   $('pageLabel').textContent=pageLabels[name];
-  for(const id of ['setupArea','setupActions'])$(id).classList.toggle('hidden',!['home','calibration'].includes(name));
   document.querySelector('.main').scrollTop=0;
 }
 async function navigate(name){
@@ -51,17 +51,14 @@ function appearance(p){
   for(const el of document.querySelectorAll('[data-theme-choice]'))el.setAttribute('aria-pressed',String(el.dataset.themeChoice===p.theme));
   $('motionToggle').setAttribute('aria-checked',String(p.reduced_motion));
   $('suggestToggle').setAttribute('aria-checked',String(p.word_suggestions!==false));
-  $('checkToggle').setAttribute('aria-checked',String(p.calibration_check===true));
   for(const el of document.querySelectorAll('[data-magnet]'))el.setAttribute('aria-pressed',String(el.dataset.magnet===(p.magnet_strength||'medium')));
   $('faceHoldToggle').setAttribute('aria-checked',String(p.face_hold!==false));
   $('browserToggle').setAttribute('aria-checked',String(p.browser_fields!==false));
   document.documentElement.dataset.kbSize=p.keyboard_size||'medium';
-  for(const el of document.querySelectorAll('[data-kb-size]'))el.setAttribute('aria-pressed',String(el.dataset.kbSize===(p.keyboard_size||'medium')));
   for(const el of document.querySelectorAll('[data-desktop-kb-size]'))el.setAttribute('aria-pressed',String(el.dataset.desktopKbSize===(p.desktop_keyboard_size||'small')));
   for(const el of document.querySelectorAll('[data-kb-position]'))el.setAttribute('aria-pressed',String(el.dataset.kbPosition===(p.keyboard_position||'auto')));
   for(const el of document.querySelectorAll('[data-gesture]')){el.value=p[el.dataset.gesture]||gestureDefaults[el.dataset.gesture];el.disabled=!gestureOn(p,el.dataset.gesture);}
   for(const el of document.querySelectorAll('[data-gesture-enabled]'))el.setAttribute('aria-checked',String(gestureOn(p,el.dataset.gestureEnabled)));
-  for(const el of document.querySelectorAll('[data-scroll-stop-select]'))el.value=p.scroll_stop||'long_blink';
   for(const el of document.querySelectorAll('[data-sensitivity]'))el.setAttribute('aria-pressed',String(el.dataset.sensitivity===(p.wink_sensitivity||'medium')));
   for(const el of document.querySelectorAll('[data-time]')){const v=p[el.dataset.time]??gestureTimes[el.dataset.time][2];el.querySelector('output').textContent=(v/1000).toFixed(2).replace('.',',')+' sn';const [lo,hi]=gestureTimes[el.dataset.time],g=timeGesture(el.dataset.time),off=g!==null&&!gestureOn(p,g);el.querySelector('[data-dir="-1"]').disabled=off||v<=lo;el.querySelector('[data-dir="1"]').disabled=off||v>=hi;el.closest('.time-row').classList.toggle('gesture-off',off);}
 }
@@ -84,52 +81,135 @@ function results(s){const count=k=>s.trials.filter(t=>t.outcome===k).length;
   $('trialRows').replaceChildren(...s.trials.map((t,i)=>{const row=document.createElement('tr');for(const value of [i+1,names[t.expected],names[t.selected]||'—',({correct:'Doğru',incorrect:'Yanlış',timeout:'Süre doldu'})[t.outcome],t.elapsed_s.toFixed(1)+' sn']){const c=document.createElement('td');c.textContent=value;row.append(c);}return row;}));
   $('recordPath').textContent=s.record_path?'Seçimlerin bu cihazda saklandı.':'Bu oturum kaydedilemedi.';
 }
+function renderModel(name){
+  if(renderedModel===name)return;
+  renderedModel=name;
+  const head=name==='head';
+  document.title='Eye Tracker · '+({mgaze:'MGaze',unigaze:'UniGaze',mpiifacegaze:'MPIIFaceGaze ResNet-18',head:'Kafa imleci'}[name]);
+  document.querySelector('#stepCalibration p').textContent=head
+    ?'Beliren noktayı burnunla göster. Nokta değişene kadar başını sabit tut.'
+    :'Beliren noktanın merkezine bak. Nokta değişene kadar bakışını orada tut.';
+  $('desktopStepCopy').textContent=head
+    ?'Başını hareket ettirerek imleci yönlendir. Komutlar ekranın sağ kenarında.'
+    :'Bakışınla imleci yönlendir. Komutlar ekranın sağ kenarında.';
+  $('readyCopy').textContent=head
+    ?'İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.'
+    :'İmleci bakışınla yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.';
+  $('trialCopy').textContent=head
+    ?'Denemede imleci hedefin üzerinde tut. Çizgi dolunca seçim yapılır.'
+    :'Denemede hedefe bakışını sabitle. Çizgi dolunca seçim yapılır.';
+  $('helpCalibration').textContent=head
+    ?'Her noktayı burnunla göster ve nokta değişene kadar başını sabit tut.'
+    :'Her noktanın merkezine bak ve nokta değişene kadar bakışını orada tut.';
+  $('helpPointer').textContent=head
+    ?'Burnunu ekranda ulaşmak istediğin yere doğru çevir. İmleç kayarsa rahat oturuşuna dönüp ekranın ortasına yönel ve R tuşunu basılı tut.'
+    :'Ekranda ulaşmak istediğin yere bak. Yüzünü kameraya dönük tut ve bakışını hedefe sabitle.';
+  $('helpScroll').textContent=head
+    ?'Kaydırırken başını aşağı eğ veya yukarı kaldır. Bitirmek için ağzını yeniden aç ya da gözlerini kapalı tut.'
+    :'Kaydırmak için sağ kenardaki menüden yönü seç.';
+}
+function renderCamera(s){
+  const camera=cameraRequest||s.camera;
+  const ready=camera==='ready';
+  const delayed=ready&&s.signal_status==='processing_delayed';
+  const pending=camera==='loading'||camera==='stopping';
+  const badge=$('cameraBadge');
+  const cameraStatus=$('cameraStatus');
+  const status={
+    off:'Kamera kapalı',
+    loading:'Kamera hazırlanıyor',
+    ready:'Kamera açık',
+    stopping:'Kamera kapanıyor',
+    error:'Kamera açılamadı'
+  }[camera];
+  if(cameraStatus.textContent!==status)cameraStatus.textContent=status;
+  cameraStatus.classList.toggle('failed',camera==='error');
+  cameraStatus.classList.toggle('tracking',ready);
+  cameraStatus.classList.toggle('loading',pending);
+  const faceStatus=ready
+    ?(delayed?'Yüz algılandı · İşlem gecikiyor':s.tracking?'Yüz algılandı':'Yüz aranıyor')
+    :'Yüz takibi kapalı';
+  if(badge.textContent!==faceStatus)badge.textContent=faceStatus;
+  badge.classList.toggle('tracking',ready&&s.tracking);
+  const button=$('cameraStart');
+  button.disabled=pending;
+  button.textContent={ready:'Kamerayı kapat',loading:'Kamera açılıyor…',stopping:'Kamera kapanıyor…'}[camera]||'Kamerayı aç';
+  button.className=ready||camera==='stopping'?'quiet':'primary';
+  $('calibrate').hidden=camera==='loading';
+  $('calibrate').disabled=!ready||(!s.tracking&&!delayed);
+  $('cancelCamera').hidden=camera!=='loading';
+  $('cancelCamera').disabled=!!cameraRequest;
+  $('calibrate').className=ready&&!s.can_demo?'primary':'quiet';
+  for(const id of ['desktopHome','desktopReady','desktopResult']){
+    $(id).hidden=!s.desktop_available;
+    $(id).disabled=!ready||!s.can_demo;
+    $(id).textContent=s.desktop_active?'Masaüstü kontrolünü bitir':'Masaüstünü kontrol et';
+  }
+  $('desktopHome').className=ready&&s.can_demo?'primary':'quiet';
+  $('settingsDesktopActions').hidden=!(ready&&s.can_demo&&s.desktop_active&&s.desktop_available);
+  $('stepCamera').className=ready?'done':'current';
+  $('stepCalibration').className=ready?(s.can_demo?'done':'current'):'';
+  $('stepDesktop').className=ready&&s.can_demo?'current':'';
+  if(ready&&s.preview){
+    if(!preview){
+      preview=document.createElement('img');
+      preview.alt='Canlı kamera önizlemesi';
+      $('cameraFrame').prepend(preview);
+    }
+    if(preview.src!==s.preview)preview.src=s.preview;
+    $('cameraPlaceholder').classList.add('hidden');
+  }else{
+    preview?.remove();
+    preview=null;
+    $('cameraPlaceholder').classList.remove('hidden');
+  }
+  $('cameraFormat').textContent=ready&&s.preview&&s.capture_size
+    ?s.capture_size.join(' × ')+(Number.isFinite(s.capture_fps)?' · '+Math.round(s.capture_fps)+' FPS':'')
+    :'';
+  renderFaceTracking(ready&&s.tracking&&s.preview?s.face_preview:null,s.capture_size);
+}
+function renderFaceTracking(points,size){
+  const overlay=$('faceTracking');
+  const visible=Boolean(points?.length&&size);
+  overlay.classList.toggle('hidden',!visible);
+  if(!visible){
+    if(overlay.childElementCount)overlay.replaceChildren();
+    return;
+  }
+  const [width,height]=size;
+  overlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
+  const radius=Math.min(width,height)*.0045;
+  while(overlay.childElementCount>points.length)overlay.lastElementChild.remove();
+  points.forEach(([x,y],index)=>{
+    let dot=overlay.children[index];
+    if(!dot){
+      dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+      dot.setAttribute('vector-effect','non-scaling-stroke');
+      overlay.append(dot);
+    }
+    dot.setAttribute('cx',x*width);
+    dot.setAttribute('cy',y*height);
+    dot.setAttribute('r',radius);
+  });
+}
 function render(s){
-  state=s;document.title='Eye Tracker · '+({mgaze:'MGaze',unigaze:'UniGaze',mpiifacegaze:'MPIIFaceGaze ResNet-18',head:'Kafa imleci'}[s.model_name]);if(s.model_name==='head'){const step=document.querySelector('#stepCalibration p');if(step)step.textContent='Beliren noktayı burnunla göster; gözle değil. Süre dolana kadar kafanı orada tut. Sonra imleci kaydırmak için R tuşunu basılı tutarak ortalayabilirsin.';}const phase=s.phase;const measurement=['calibration','calibration_retry','check','fitting'].includes(phase);
+  state=s;
+  renderModel(s.model_name);
+  const phase=s.phase;
+  const measurement=['calibration','calibration_retry','check','fitting'].includes(phase);
   if(lastToken!==s.token){
     lastToken=s.token;acknowledged=null;
     show(measurement?'measurement':['ready','demo','results','keyboard'].includes(phase)?phase:'preparation');
     if(phase==='results')results(s);
-    if(phase==='error'){page('calibration');}
-    if(['ready','results'].includes(phase))activePage='practice';
+    if(phase==='error')page('home');
   }
   if(wasDesktop&&!s.desktop_active)geometryKey='';
   wasDesktop=s.desktop_active;
   if(s.desktop_error&&s.desktop_error!==lastDesktopError)notice(s.desktop_error);
   lastDesktopError=s.desktop_error;
-  for(const id of ['desktopHome','desktopReady','desktopPractice','desktopResult']){
-    $(id).hidden=!s.desktop_available;
-    $(id).disabled=s.camera!=='ready'||!s.can_demo;
-    $(id).textContent=s.desktop_active?'Masaüstü kontrolünü bitir':'Masaüstünü kontrol et';
-  }
   if(phase==='error'&&errorToken!==s.token){errorToken=s.token;notice(s.message);}
-  $('cameraBadge').textContent=({off:'Kamera kapalı',loading:'Kamera hazırlanıyor',ready:s.tracking?'Gözlerin görünüyor':s.signal_status==='processing_delayed'?'Gözler algılandı · İşlem gecikiyor':'Geçerli bakış verisi bekleniyor',stopping:'Kamera kapanıyor',error:'Kamera açılamadı'})[s.camera];
   appearance(s.preferences);
-  $('cameraBadge').classList.toggle('failed',s.camera==='error');
-  $('cameraBadge').classList.toggle('tracking',s.camera==='ready'&&s.tracking);
-  $('cameraStart').disabled=s.camera==='stopping';
-  $('cameraBadge').classList.toggle('loading',['loading','stopping'].includes(s.camera));
-  $('practiceStart').disabled=!s.can_demo||s.camera!=='ready';
-  $('practiceStatus').textContent=s.can_demo&&s.camera==='ready'?'Göz ayarın hazır. İstediğinde başlayabilirsin.':'Önce kamerayı açıp kalibrasyonu tamamla.';
-  $('cameraStart').textContent=s.camera==='loading'?'Vazgeç':s.camera==='stopping'?'Kapatılıyor…':s.camera==='ready'?'Kamerayı kapat':'Kamerayı aç';
-  $('calibrate').disabled=s.camera!=='ready'||(!s.tracking&&s.signal_status!=='processing_delayed');
-  $('quickCalibrate').hidden=s.model_name==='mgaze';
-  $('quickCalibrate').disabled=$('calibrate').disabled;
-  $('cameraStart').className=s.camera==='ready'?'quiet':'primary';
-  $('calibrate').className=s.camera==='ready'?'primary':'quiet';
-  $('stepCamera').className=s.camera==='ready'?'done':'current';
-  $('stepCalibration').className=s.can_demo?'done':s.camera==='ready'?'current':'';
-  $('stepPractice').className=s.can_demo?'current':'';
-  $('cameraFormat').textContent=s.preview&&s.capture_size
-    ? s.capture_size.join(' × ')+(Number.isFinite(s.capture_fps)?' · '+Math.round(s.capture_fps)+' FPS':'')
-    : 'Kamera';
-  if(s.preview){if($('preview').src!==s.preview)$('preview').src=s.preview;$('preview').classList.remove('hidden');$('cameraPlaceholder').classList.add('hidden');}
-  else{$('preview').classList.add('hidden');$('cameraPlaceholder').classList.remove('hidden');}
-  $('eyeLabel').textContent=s.eye_preview&&(s.eye_age_ms>500||s.eye_detected===false)?'Göz takibi · Son ölçüm':'Göz takibi';
-  if(s.eye_preview){
-    if($('eyePreview').src!==s.eye_preview)$('eyePreview').src=s.eye_preview;
-    $('eyePreview').classList.remove('hidden');$('eyePlaceholder').classList.add('hidden');
-  }else{$('eyePreview').classList.add('hidden');$('eyePlaceholder').classList.remove('hidden');$('eyePlaceholder').textContent=s.camera==='ready'?'Gözler aranıyor…':'Kamera açıldığında görünür.';}
+  renderCamera(s);
   if(measurement){
     $('calibrationRetry').classList.toggle('hidden',phase!=='calibration_retry');
     $('retryMessage').textContent=s.message||'';
@@ -145,12 +225,12 @@ function render(s){
   }
   if(s.trials.length<appliedTrial)appliedTrial=0;
   while(appliedTrial<s.trials.length){const trial=s.trials[appliedTrial++];if(trial.selected)activateControl(trial.selected);}
-  if(phase==='ready')$('checkError').textContent=s.checks.length?Math.round(s.checks.reduce((v,r)=>v+r.mean_px,0)/s.checks.length)+' px':'kontrol atlandı';
   if(phase==='demo'){
+    const head=s.model_name==='head';
     $('instruction').textContent=s.paused?'Mola veriyoruz.':s.instruction||'“'+names[s.expected]+'” öğesini seç.';
-    $('trialInfo').textContent=s.paused?'Hazır olduğunda Devam et düğmesine bas.':`Adım ${s.index+1} / ${s.total_trials} · `+(s.model_name==='head'?'İmleci burnunla istenen öğeye getir ve tut. Kayarsa R tuşunu basılı tut.':'İstenen öğeye bakışını sabitle.');
+    $('trialInfo').textContent=s.paused?'Hazır olduğunda Devam et düğmesine bas.':`Adım ${s.index+1} / ${s.total_trials} · `+(head?'İmleci burnunla istenen öğeye getir ve tut. Kayarsa R tuşunu basılı tut.':'İstenen öğeye bakışını sabitle.');
     $('pause').textContent=s.paused?'Devam et':'Duraklat';$('targets').classList.toggle('paused',s.paused);
-    $('trackingLabel').textContent=s.paused?'Duraklatıldı':s.tracking?'Bakışın izleniyor':s.signal_status==='processing_delayed'?'İşlem gecikiyor. Bakışla seçim bekletiliyor.':'Geçerli bakış verisi bekleniyor.';
+    $('trackingLabel').textContent=s.paused?'Duraklatıldı':s.tracking?(head?'Yüz izleniyor':'Bakış izleniyor'):s.signal_status==='processing_delayed'?'İşlem gecikiyor. Seçim bekletiliyor.':'Yüz aranıyor.';
     for(const el of targetEls){const on=el.dataset.control===s.dwell_target&&!s.paused;el.classList.toggle('focused',on);fillFor(el).style.width=(on?s.dwell_progress*100:0)+'%';}
     const ring=s.gaze_ring;$('gazeRing').classList.toggle('hidden',!ring);
     if(ring){const el=$('gazeRing');el.style.width=el.style.height=ring.radius_px*2+'px';el.style.transform=`translate(${ring.point[0]*innerWidth-ring.radius_px}px,${ring.point[1]*innerHeight-ring.radius_px}px)`;el.classList.toggle('pulling',!!ring.target);}
@@ -173,20 +253,24 @@ async function applyNativePage(name){
   nativePageBusy=true;
   try{
     show('preparation');
-    page(name);
+    page(name==='calibration'?'home':name);
     if(name==='calibration'){
       await command('focus',{active:true});
-      await command('calibrate',{geometry:geometry(),variant:state?.calibration_variant||'standard'});
+      await command('calibrate',{geometry:geometry(),variant:calibrationVariant()});
     }
     await command('native_page_ready',{page:name});
   }finally{nativePageBusy=false;}
 }
 async function poll(){
  if(!api||busy)return;busy=true;
- const epoch=preferenceEpoch;
+ const epoch=preferenceEpoch,cameraVersion=cameraEpoch;
  try{const g=geometry(),key=JSON.stringify(g);if(geometryKey!==key){geometryKey=key;await command('geometry',{geometry:g});}
-   const previewVisible=!document.hidden&&!$('preparation').classList.contains('hidden')&&!$('setupArea').classList.contains('hidden');
-   const s=await api.snapshot(previewVisible);if(epoch===preferenceEpoch&&!preferenceSaving){render(s);await applyNativePage(s.native_page);}
+   const previewVisible=!document.hidden&&!$('preparation').classList.contains('hidden')&&activePage==='home';
+   const s=await api.snapshot(previewVisible);
+   if(epoch===preferenceEpoch&&!preferenceSaving&&cameraVersion===cameraEpoch&&!cameraRequest){
+     render(s);
+     await applyNativePage(s.native_page);
+   }
  }catch(e){notice('Uygulama bağlantısı kesildi. Pencereyi yeniden aç.');for(const el of targetEls)fillFor(el).style.width='0%';}
  finally{busy=false;setTimeout(poll,16);}
 }
@@ -265,35 +349,49 @@ $('webSearch').addEventListener('input',()=>{
   const match=$('webNoteTitle').textContent.toLocaleLowerCase('tr').includes($('webSearch').value.toLocaleLowerCase('tr'));
   $('webCount').textContent=match?'1 not':'Eşleşme yok';
 });
-$('cameraStart').onclick=()=>act(['ready','loading'].includes(state?.camera)?'stop_camera':'camera');
-const calibrate=variant=>act('calibrate',{geometry:geometry(),variant});
-$('calibrate').onclick=()=>calibrate('standard');
-$('quickCalibrate').onclick=()=>calibrate('quick');
-for(const id of ['recalibrateReady','recalibrateResult'])$(id).onclick=()=>calibrate(state?.calibration_variant||'standard');
-for(const id of ['desktopHome','desktopReady','desktopPractice','desktopResult'])$(id).onclick=()=>act(state?.desktop_active?'desktop_stop':'desktop_start');
-for(const id of ['startDemo','again','practiceStart'])$(id).onclick=()=>act('demo');
+async function changeCamera(turnOn){
+  if(!state||userBusy||cameraRequest||state.camera==='stopping')return;
+  cameraRequest=turnOn?'loading':'stopping';
+  cameraEpoch++;
+  renderCamera(state);
+  try{
+    const r=await act(turnOn?'camera':'stop_camera');
+    if(r?.ok)state.camera=r.camera||cameraRequest;
+  }finally{
+    cameraRequest=null;
+    cameraEpoch++;
+    renderCamera(state);
+  }
+}
+$('cameraStart').onclick=()=>{
+  if(state&&state.camera!=='loading')return changeCamera(state.camera!=='ready');
+};
+$('cancelCamera').onclick=()=>{
+  if(state?.camera==='loading')return changeCamera(false);
+};
+const calibrationVariant=()=>state?.model_name==='mgaze'?'standard':'quick';
+const calibrate=()=>act('calibrate',{geometry:geometry(),variant:calibrationVariant()});
+for(const id of ['calibrate','recalibrateReady','recalibrateResult'])$(id).onclick=calibrate;
+for(const id of ['desktopHome','desktopReady','desktopResult'])$(id).onclick=()=>act(state?.desktop_active?'desktop_stop':'desktop_start');
+$('returnDesktop').onclick=()=>act('desktop_start');
+for(const id of ['startDemo','again'])$(id).onclick=()=>act('demo');
 for(const id of ['homeDemo','homeReady','homeResult'])$(id).onclick=()=>navigate('home');
 for(const el of document.querySelectorAll('[data-page]'))el.onclick=()=>navigate(el.dataset.page);
-$('practiceSetup').onclick=()=>navigate('calibration');
 for(const el of document.querySelectorAll('[data-theme-choice]'))el.onclick=()=>saveAppearance({theme:el.dataset.themeChoice});
 $('motionToggle').onclick=()=>saveAppearance({reduced_motion:!state?.preferences?.reduced_motion});
-$('checkToggle').onclick=()=>saveAppearance({calibration_check:!state?.preferences?.calibration_check});
 for(const el of document.querySelectorAll('[data-magnet]'))el.onclick=()=>saveAppearance({magnet_strength:el.dataset.magnet});
 $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.face_hold===false});
 $('browserToggle').onclick=()=>saveAppearance({browser_fields:state?.preferences?.browser_fields===false});
-for(const el of document.querySelectorAll('[data-kb-size]'))el.onclick=()=>saveAppearance({keyboard_size:el.dataset.kbSize});
 for(const el of document.querySelectorAll('[data-desktop-kb-size]'))el.onclick=()=>saveAppearance({desktop_keyboard_size:el.dataset.desktopKbSize});
 for(const el of document.querySelectorAll('[data-kb-position]'))el.onclick=()=>saveAppearance({keyboard_position:el.dataset.kbPosition});
 for(const el of document.querySelectorAll('[data-gesture]'))el.onchange=()=>saveAppearance({[el.dataset.gesture]:el.value});
 for(const el of document.querySelectorAll('[data-gesture-enabled]'))el.onclick=()=>{const g=el.dataset.gestureEnabled;saveAppearance({[g+'_enabled']:!gestureOn(state?.preferences,g)});};
-for(const el of document.querySelectorAll('[data-scroll-stop-select]'))el.onchange=()=>saveAppearance({scroll_stop:el.value});
 for(const el of document.querySelectorAll('[data-sensitivity]'))el.onclick=()=>saveAppearance({wink_sensitivity:el.dataset.sensitivity});
 for(const el of document.querySelectorAll('[data-time]'))for(const b of el.querySelectorAll('button'))b.onclick=()=>{const key=el.dataset.time,[lo,hi,def]=gestureTimes[key],v=state?.preferences?.[key]??def;saveAppearance({[key]:Math.min(hi,Math.max(lo,v+50*Number(b.dataset.dir)))});};
 $('gestureDefaults').onclick=()=>saveAppearance({wink_sensitivity:'medium',...Object.fromEntries(Object.entries(gestureTimes).map(([k,v])=>[k,v[2]]))});
 $('suggestToggle').onclick=()=>saveAppearance({word_suggestions:state?.preferences?.word_suggestions===false});
 $('pause').onclick=()=>act(state?.paused?'resume':'pause');
 $('kbPause').onclick=()=>act(state?.paused?'resume':'pause');
-$('navKeyboard').onclick=()=>act('keyboard');
 $('homeKeyboard').onclick=()=>navigate('home');
 $('retryCalibration').onclick=()=>act('retry_calibration');
 $('cancelMeasure').onclick=()=>act('pause');

@@ -281,3 +281,32 @@ def test_hidden_camera_preview_is_not_requested_and_resumes(monkeypatch, tmp_pat
             raise AssertionError("Camera preview did not pause")
     finally:
         api.close()
+
+
+def test_camera_commands_report_state_and_ignore_duplicates(monkeypatch, tmp_path):
+    from threading import Event
+
+    api = DesktopAPI(output=tmp_path)
+    opened = Event()
+    closing = Event()
+    release = Event()
+
+    def worker():
+        opened.set()
+        api._stop.wait(2)
+        closing.set()
+        release.wait(2)
+
+    monkeypatch.setattr(api, "_run", worker)
+    try:
+        assert api.command("camera") == {"ok": True, "camera": "loading"}
+        assert opened.wait(1)
+        worker_thread = api._worker
+        assert api.command("camera") == {"ok": True, "camera": "loading"}
+        assert api._worker is worker_thread
+        assert api.command("stop_camera") == {"ok": True, "camera": "stopping"}
+        assert closing.wait(1)
+        assert api.command("stop_camera") == {"ok": True, "camera": "stopping"}
+    finally:
+        release.set()
+        api.close()

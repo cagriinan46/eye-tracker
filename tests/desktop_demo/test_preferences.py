@@ -25,7 +25,6 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "mouth_open_enabled": True,
         "pucker_enabled": False,
         "brows_enabled": True,
-        "scroll_stop": "long_blink",
         "calibration_check": False,
         "magnet_strength": "medium",
         "face_hold": True,
@@ -61,7 +60,6 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "mouth_open_enabled": True,
         "pucker_enabled": False,
         "brows_enabled": True,
-        "scroll_stop": "long_blink",
         "calibration_check": False,
         "magnet_strength": "medium",
         "face_hold": True,
@@ -120,3 +118,17 @@ def test_legacy_explicit_large_size_is_preserved_for_desktop(tmp_path):
     assert api.desktop_keyboard_size() == "small"
     assert api.keyboard_size() == "large"
     api.close()
+
+
+def test_new_desktop_themes_can_be_saved_and_reloaded(tmp_path):
+    path = tmp_path / "settings.json"
+    api = DesktopAPI(preferences_path=path)
+    try:
+        for theme in ("atlas", "copper", "ocean", "plum", "dark"):
+            assert api.command("preferences", {"theme": theme})["ok"]
+            assert json.loads(path.read_text())["theme"] == theme
+    finally:
+        api.close()
+    reloaded = DesktopAPI(preferences_path=path)
+    assert reloaded.snapshot()["preferences"]["theme"] == "dark"
+    reloaded.close()

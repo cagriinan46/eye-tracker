@@ -136,11 +136,12 @@ def chromium_based(app):
 class WebAccessibility:
     """Keep the frontmost Chromium-based app exposing its web content.
 
-    Chromium turns accessibility off by itself after at least three user input
-    events in 30 s with no accessibility request. Since Issue #176 the head
-    cursor posts mouse-moved events, so a one-time request was soon undone and
-    web text fields (YouTube search) were no longer seen. The request is now
-    repeated, with a read that counts as accessibility use.
+    Issue #176: after the cursor began posting mouse-moved events, YouTube's
+    search box in Brave and Chrome read as no focus, while Spotify (CEF) and a
+    Brave started with ``--force-renderer-accessibility`` worked. Current
+    Chromium enables accessibility in stages, adding the web page only when
+    the page itself is queried. The request is repeated about every second, and
+    ``wake`` asks the page what lies under a click point.
     """
 
     def __init__(self, period=1.0, clock=time.monotonic):
@@ -148,12 +149,12 @@ class WebAccessibility:
         self.enabled = set()
         self.last = {}
 
-    def update(self, app):
+    def update(self, app, point=None, force=False):
         if app is None or not chromium_based(app):
             return False
         pid = app.processIdentifier()
         now = self.clock()
-        if now - self.last.get(pid, -math.inf) < self.period:
+        if not force and now - self.last.get(pid, -math.inf) < self.period:
             return False
         self.last[pid] = now
         self.enabled.add(pid)
@@ -163,7 +164,17 @@ class WebAccessibility:
         for name in WEB_ACCESSIBILITY_ATTRIBUTES:
             AX.AXUIElementSetAttributeValue(element, name, True)
         attribute(element, "AXFocusedUIElement")
+        if point is not None:
+            error, hit = AX.AXUIElementCopyElementAtPosition(
+                element, float(point[0]), float(point[1]), None
+            )
+            role = attribute(hit, "AXRole") if error == 0 and hit is not None else None
+            logger.info("web accessibility wake: hit %s (error %s)", role, error)
         return True
+
+    def wake(self, app, point):
+        """Query the page under a click point now (no field was seen there)."""
+        return self.update(app, point, force=True)
 
     def disable_all(self):
         """Hand web accessibility back (Settings switch off, or desktop control ends)."""
@@ -220,6 +231,13 @@ class FocusKeyboard:
         if not AX.AXIsProcessTrusted():
             return None
         element = attribute(self.system, "AXFocusedUIElement")
+        if element is None:
+            # The frontmost app may answer directly when the system-wide query does not.
+            pid = self.frontmost_pid()
+            if pid is not None:
+                app = AX.AXUIElementCreateApplication(pid)
+                AX.AXUIElementSetMessagingTimeout(app, 0.1)
+                element = attribute(app, "AXFocusedUIElement")
         self.reason = "no_focus"
         if element is None:
             return None

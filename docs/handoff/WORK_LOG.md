@@ -2622,3 +2622,71 @@ apps, but it did not suffice for Brave. A Brave start with
 `--force-renderer-accessibility` (for example a launcher) is the working
 option. Setting that up on Fatih's Mac is his decision. No live run of the
 close rule yet.
+
+## 2026-12-08 21:00 +03:00 — Issue #176: close rule confirmed live; cause corrected; page wake on click
+
+**Live (Fatih, Brave with `--force-renderer-accessibility`):** "tamam oldu".
+- 20:42:45: the keyboard opened on YouTube search. At 20:42:58 it closed with
+  `click outside (role=AXWebArea)`.
+- 20:43:27: it opened again. At 20:43:49 it closed with
+  `click outside (role=AXGroup)`.
+- The keyboard now stays open until a click outside it. The passive focus
+  changes behind the hover explanation were not logged, so that explanation
+  is still unconfirmed.
+
+**Fatih's observations:**
+- Chrome has the same problem as Brave.
+- Spotify opens the keyboard directly.
+- He wants this to work for Çağrı after a pull, without a special Brave
+  launcher. In-app approach approved.
+
+**Correction to the earlier entries:** an agent read the current Chromium
+source.
+- `content/browser/accessibility/browser_accessibility_state_impl.cc` at
+  HEAD has **no** "≥3 input events in 30 s" auto-disable. That rule, from an
+  earlier search result, belongs to an older Chromium.
+- Its only disabling is for WebContents hidden at least 5 min (±20 s), behind
+  `features::kProgressiveAccessibilityPhase2`.
+- Accessibility is added in stages through the `OnPropertiesUsed*` hooks. The
+  web page mode is added when the page content is queried.
+- `--force-renderer-accessibility` installs a fixed complete mode.
+  `chrome_browser_application_mac.mm`, which handles `AXEnhancedUserInterface`,
+  could not be read (HTTP 503).
+- The earlier statement that mouse-moved events made Chromium turn
+  accessibility off is therefore **not supported**. The new working hypothesis,
+  also unproven: the page part is never switched on unless the page itself is
+  queried.
+- Why the warp-era 15:03 run worked is not explained.
+
+**Change (same approved task and branch):**
+- `WebAccessibility.wake(app, point)` repeats the request at once and asks the
+  app what lies under the click point (`AXUIElementCopyElementAtPosition`).
+  That is a query into the page content. It logs only the hit role and the
+  error code.
+- After a click, if the keyboard finds `no_focus` in a Chromium-based app, the
+  toolbar wakes the page under the click point. It then looks once more after
+  0.3 s. The log line carries `(retry)`.
+- `FocusKeyboard.focused()` also asks the frontmost app directly when the
+  system-wide query returns nothing.
+- The per-second keep-alive does not hit-test, to avoid blocking the 30 fps
+  loop.
+
+**Tests:**
+- Added a retry test (one retry, only on `no_focus`) and a wake hit-test test.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1112
+  passed, 16 failed. The failures are the same SVR tests, which need
+  scikit-learn.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Pending:** Fatih's live check with Brave and Chrome started **normally**.
+The log will show `web accessibility wake: hit …` and
+`keyboard after click: … (retry)`.
+
+**Fatih's alternative idea:** real mouse events only near the top and bottom
+of the screen, and the old warp in the middle. Not implemented.
+- It would keep the Dock, the menu bar and the Spaces bar working.
+- It would lose hover in the middle of the screen, including YouTube's player
+  controls outside full screen.
+- If the cause is not mouse events, it may not help the keyboard at all.
+- This is to be decided after the live check.

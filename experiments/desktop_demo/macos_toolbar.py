@@ -61,6 +61,8 @@ RAIL_RESUME_EDGE_WIDTH = 12
 RAIL_HANDLE_HEIGHT = 58
 RECENTRE_DELAY_SECONDS = 2.5  # allow time to turn back from the rail
 REVEAL_KEYBOARD_AFTER_SECONDS = 0.35  # let the clicked app move focus first
+# Issue #176: after waking a web page's accessibility, look once more.
+REVEAL_RETRY_SECONDS = 0.3
 SCROLL_STOP_HINTS = {
     "long_blink": "gözlerini kapalı tut",
     "smile": "gülümse",
@@ -173,6 +175,10 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    wake_web = None
+    reveal_point = None
+    reveal_retried = False
+
     def __init__(
         self,
         size,
@@ -186,8 +192,12 @@ class Toolbar:
         reduced_motion=lambda: False,
         mouth_scroll=lambda: False,
         switch_workspace=None,
+        wake_web=None,
     ):
         self.scroll_stop_hint = scroll_stop_hint
+        # Issue #176: asks a Chromium page under a point to expose its content.
+        self.wake_web = wake_web
+        self.reveal_point, self.reveal_retried = None, False
         self.mouth_scroll = mouth_scroll
         self.theme = theme
         self.reduced_motion = reduced_motion
@@ -789,6 +799,7 @@ class Toolbar:
         covers = getattr(self.keyboard, "covers", None)
         if covers is None or not covers(*point, self.height):
             self.reveal_after = time.monotonic() + REVEAL_KEYBOARD_AFTER_SECONDS
+            self.reveal_point, self.reveal_retried = point, False
 
     def scroll(self, direction, amount):
         if self.anchor is None or self.paused:
@@ -1075,14 +1086,24 @@ class Toolbar:
             elif not self.paused:
                 started = time.perf_counter()
                 revealed = self.keyboard.reveal()
+                reason = getattr(self.keyboard, "reason", "?")
                 logger.info(
-                    "keyboard after click: %s (%s) in %.0f ms",
+                    "keyboard after click: %s (%s) in %.0f ms%s",
                     "opened" if revealed else "not opened",
-                    getattr(self.keyboard, "reason", "?"),
+                    reason,
                     (time.perf_counter() - started) * 1000,
+                    " (retry)" if self.reveal_retried else "",
                 )
                 if revealed:
                     self.hide()
+                elif (
+                    reason == "no_focus"
+                    and not self.reveal_retried
+                    and self.wake_web is not None
+                    and self.wake_web(self.reveal_point)
+                ):
+                    self.reveal_retried = True
+                    self.reveal_after = now + REVEAL_RETRY_SECONDS
 
     def tick(self, stamp, now, point, closed, assisted=None):
         self.process_results()

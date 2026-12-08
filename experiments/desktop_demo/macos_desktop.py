@@ -247,6 +247,7 @@ class MacOSDesktop:
             reduced_motion=lambda: self.api_pref("reduced_motion", False),
             mouth_scroll=lambda: self.api.wink_actions().get("mouth_open") == "scroll",
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
+            wake_web=self.wake_web,
         )
         self.gestures.reset()
         self.wink_point = None
@@ -319,6 +320,13 @@ class MacOSDesktop:
             self.ring_locked = locked
         if not self.ring.isVisible():
             self.ring.orderFrontRegardless()
+
+    def wake_web(self, point):
+        """Issue #176: wake the web page under a click that found no text field."""
+        if point is None or not self.api_pref("browser_fields", True):
+            return False
+        app = UI.NSWorkspace.sharedWorkspace().frontmostApplication()
+        return self.web_accessibility.wake(app, point)
 
     def mouse_location(self):
         position = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))

@@ -61,6 +61,9 @@ RAIL_RESUME_EDGE_WIDTH = 12
 RAIL_HANDLE_HEIGHT = 58
 RECENTRE_DELAY_SECONDS = 2.5  # allow time to turn back from the rail
 REVEAL_KEYBOARD_AFTER_SECONDS = 0.35  # let the clicked app move focus first
+# Issue #176: a woken web page took longer than 0.3 s to expose its fields
+# (Fatih's log, 2026-12-08), so the keyboard looks again over about 2 s.
+REVEAL_RETRY_SECONDS = (0.3, 0.6, 1.0)
 SCROLL_STOP_HINTS = {
     "long_blink": "gözlerini kapalı tut",
     "smile": "gülümse",
@@ -173,6 +176,10 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    wake_web = None
+    reveal_point = None
+    reveal_retries = 0
+
     def __init__(
         self,
         size,
@@ -186,8 +193,12 @@ class Toolbar:
         reduced_motion=lambda: False,
         mouth_scroll=lambda: False,
         switch_workspace=None,
+        wake_web=None,
     ):
         self.scroll_stop_hint = scroll_stop_hint
+        # Issue #176: asks a Chromium page under a point to expose its content.
+        self.wake_web = wake_web
+        self.reveal_point, self.reveal_retries = None, 0
         self.mouth_scroll = mouth_scroll
         self.theme = theme
         self.reduced_motion = reduced_motion
@@ -784,8 +795,12 @@ class Toolbar:
                 # A double click must carry click state 2 on its second press.
                 Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, clicks)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
-        # A click into a text field opens the keyboard (Issue #160).
-        self.reveal_after = time.monotonic() + REVEAL_KEYBOARD_AFTER_SECONDS
+        # A click into a text field opens the keyboard (Issue #160); a click outside
+        # an open keyboard may close it (Issue #176). Its own keys change neither.
+        covers = getattr(self.keyboard, "covers", None)
+        if covers is None or not covers(*point, self.height):
+            self.reveal_after = time.monotonic() + REVEAL_KEYBOARD_AFTER_SECONDS
+            self.reveal_point, self.reveal_retries = point, 0
 
     def scroll(self, direction, amount):
         if self.anchor is None or self.paused:
@@ -927,10 +942,8 @@ class Toolbar:
             self.hide()
         elif key == "keyboard":
             self.cancel_mode()
-            if self.keyboard.reveal():
+            if self.open_keyboard():
                 self.hide()
-            else:
-                self.show_hint("Önce yazılabilir bir metin alanına tıkla.")
         elif key == "dictation":
             self.cancel_mode()
             self.dictate()
@@ -1022,8 +1035,27 @@ class Toolbar:
     def toggle_keyboard(self):
         if self.keyboard.target is not None:
             self.keyboard.stow()
-        elif not self.keyboard.reveal():
-            self.show_hint("Önce yazılabilir bir metin alanına tıkla.")
+        else:
+            self.open_keyboard()
+
+    def open_keyboard(self):
+        """The rail and the keyboard gesture open it even without a seen text field.
+
+        Issue #176: some apps (Spotify) expose no text field, so the keyboard then
+        types into the frontmost app.
+        """
+        if self.keyboard.reveal(any_app=True):
+            if getattr(self.keyboard, "free", False):
+                self.show_hint("Metin alanı görülmedi.\nTuşlar öndeki uygulamaya gider.")
+            return True
+        reason = getattr(self.keyboard, "reason", "")
+        if reason == "secure":
+            self.show_hint("Şifre alanında klavye açılmaz.")
+        elif reason == "untrusted":
+            self.show_hint("Erişilebilirlik izni gerekli.")
+        else:
+            self.show_hint("Önce yazmak istediğin uygulamaya tıkla.")
+        return False
 
     def stop_head_scroll(self):
         """The stop gesture ends head scrolling (Issue #160)."""
@@ -1050,17 +1082,32 @@ class Toolbar:
             self.show_hint("Kafa ortalandı." if self.recentre() else "Ortalanamadı.")
         if self.reveal_after is not None and now >= self.reveal_after:
             self.reveal_after = None
-            if not self.paused and self.keyboard.target is None:
+            if not self.paused and self.keyboard.target is not None:
+                self.keyboard.sync(clicked_at=self.reveal_point)
+            elif not self.paused:
                 started = time.perf_counter()
                 revealed = self.keyboard.reveal()
+                reason = getattr(self.keyboard, "reason", "?")
                 logger.info(
-                    "keyboard after click: %s (%s) in %.0f ms",
+                    "keyboard after click: %s (%s) in %.0f ms%s",
                     "opened" if revealed else "not opened",
-                    getattr(self.keyboard, "reason", "?"),
+                    reason,
                     (time.perf_counter() - started) * 1000,
+                    f" (retry {self.reveal_retries})" if self.reveal_retries else "",
                 )
                 if revealed:
                     self.hide()
+                elif (
+                    reason == "no_focus"
+                    and self.reveal_retries < len(REVEAL_RETRY_SECONDS)
+                    and self.wake_web is not None
+                    # Wake the page once; later tries only look again.
+                    and (self.reveal_retries or self.wake_web(self.reveal_point))
+                ):
+                    delay = REVEAL_RETRY_SECONDS[self.reveal_retries]
+                    self.reveal_retries += 1
+                    # The reveal itself may take 100+ ms, so count from now.
+                    self.reveal_after = time.monotonic() + delay
 
     def tick(self, stamp, now, point, closed, assisted=None):
         self.process_results()

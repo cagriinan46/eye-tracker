@@ -2471,3 +2471,375 @@ live check of YouTube controls, the Dock, the F3 Spaces bar, and unchanged
 clicks and scroll is the remaining acceptance step.
 
 **Publication:** commit 1ccec2a on `fix/desktop-cursor-mouse-moved`, [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177) open, pending human review and Fatih's live check.
+
+## 2026-12-08 — merge record: PR #177; live check of the hover fix
+
+Verified on GitHub: [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177)
+is **MERGED** into `main` (2026-12-08T11:50:42Z, squash 3f8ac79, by
+MFatihErdemir). It contains the code change (1ccec2a) and the PR-number record
+(ab6b2aa).
+
+**Live check (Fatih, 2026-12-08):** after trying the branch, Fatih reported
+"güzel çalışıyor". He did not confirm the four checks (YouTube controls, Dock,
+F3 Spaces bar, clicks and scroll) one by one, and nothing was measured. This
+note was committed as e96f431 on `fix/desktop-cursor-mouse-moved` 14 s after
+the merge, so it is not on `main`. It is carried here instead.
+
+**Process note:** the follow-up below was first committed on local `main`,
+because the checkout had moved to `main` after the merge. The push was
+rejected by the branch rule, so nothing reached `origin/main`. The commit was
+moved to `fix/176-keyboard-web-accessibility`, and local `main` was reset to
+`origin/main`. The old branch `fix/desktop-cursor-mouse-moved` keeps only
+e96f431, whose content is here. It can be deleted once this PR is merged.
+
+## 2026-12-08 — Issue #176 follow-up: keyboard regression and a free rail keyboard
+
+**Report (Fatih, after the hover fix):** "youtubeda klavye açılmıyor". At noon,
+on the old code, it had closed before he reached it; now it did not open at all.
+He also asked for the right rail's keyboard to open in any case, because in
+Spotify clicking the rail button did nothing: no text field was detected.
+
+**Evidence (`~/.eye-tracker/desktop-diagnostics.log`, keyboard lines and nearby
+action lines only):**
+- At 15:03 (old code), left clicks at about (540–650, 150), the YouTube search
+  box, opened the keyboard on `AXComboBox` four times.
+- At 20:10 (with the hover fix), four clicks in the same area gave `no_focus`.
+  A click on the Brave address bar (native browser UI) still opened the keyboard
+  on `AXTextField`.
+
+**Likely cause, not proven live:** Chromium automatically turns accessibility
+off after at least three user input events within 30 s with no accessibility
+request (`browser_accessibility_state_impl.cc`), and an accessibility request
+turns it back on. `WebAccessibility` asked each browser process only once.
+Before the hover fix the cursor was warped, so Chromium saw no mouse events
+between clicks. Now it sees about 30 mouse-moved events per second.
+
+**Changes (approved by Fatih; branch `fix/176-keyboard-web-accessibility`, new PR #178 because #177 was already merged):**
+- `WebAccessibility.update` repeats the request to the frontmost
+  Chromium-based app about every 1 s (the existing 0.4 s screen check, rate
+  limited). It sets `AXManualAccessibility` (Electron) and
+  `AXEnhancedUserInterface`, and reads `AXFocusedUIElement`, which counts as
+  accessibility use. A 0.1 s messaging timeout keeps a hung app from blocking
+  the loop. `disable_all` clears both attributes.
+- `chromium_based(app)` replaces the bundle-ID list. Fatih asked whether
+  Chromium apps must always be added by hand; now they need not be. An app
+  counts as Chromium-based when its bundle has a `* Helper (Renderer).app`,
+  either in `Contents/Frameworks` (Electron, CEF) or under
+  `*.framework/Versions/*/Helpers` (Chrome, Brave). The old list stays as a
+  fast path. A read-only check on this Mac:
+  - True: Spotify, Brave, Chrome, VS Code, Claude.
+  - False: Safari, Notes, WhatsApp.
+  - Effect: Electron apps in front also get accessibility turned on, which may
+    cost them some CPU. All of this stays under the existing Tarayıcı metin
+    alanları switch.
+- The free keyboard: the rail's Klavye button and the keyboard gesture call
+  `reveal(any_app=True)`. When no writable text field is focused, the keyboard
+  opens at the pointer and types into the frontmost app (`target = (pid,
+  None)`).
+  - It shows the hint "Metin alanı görülmedi. Tuşlar öndeki uygulamaya gider."
+  - It follows the frontmost app.
+  - When a text field becomes focused, it switches to the normal keyboard.
+  - It never opens over or stays on a detected password field.
+  - It does not read the field: suggestions come from the typed letters only,
+    and no words are learned, because an unseen field might be a password.
+  - The automatic open after a click stays limited to text fields.
+- Normal keyboard (`sync()`):
+  - Focus on another text field now moves the keyboard to that field instead
+    of closing it.
+  - An empty focus (`no_focus`) keeps the keyboard open while the same app is
+    in front. This may be the noon "closed before I reached it", which is
+    unconfirmed.
+  - Focus on a non-text element still closes it, as before.
+- Risk: with no field focused, the free keyboard's keys can act as app
+  shortcuts. In Spotify the space bar plays or pauses; on YouTube, `k` and `f`
+  control the video.
+
+**Tests:**
+- The old test asking each process exactly once was replaced by a test of the
+  repeated request.
+- New tests cover renderer-helper detection, the free keyboard (opens, stays,
+  follows the app, switches to a field, password), momentary empty focus, and
+  free-mode suggestions with no learning.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1109
+  passed, 16 failed. The failures are the same SVR tests, which need
+  scikit-learn.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Not verified:** no live run. The Chromium auto-disable explanation is a
+hypothesis from the log pattern and the Chromium source. Fatih's live check
+(YouTube search keyboard opens and stays; Spotify search typed through the
+rail keyboard; the hover fixes still work) is pending.
+
+## 2026-12-08 20:40 +03:00 — Issue #176: live results, and the keyboard closes only on a click outside
+
+**Live (Fatih, new branch code, Brave started normally, ~20:28):** the rail's
+free keyboard opened ("o iyi olmuş"). The YouTube search keyboard still did
+not open. In the log, five clicks on the search box at about (540–705,
+127–155) all gave `no_focus`, so the 1 s keep-alive was not enough.
+
+**Diagnostic test (no code change):** at my suggestion Fatih quit Brave and
+reopened it with `open -a "Brave Browser" --args --force-renderer-accessibility`.
+YouTube search then opened the keyboard twice (20:36:19 and 20:36:27,
+`AXComboBox`). This confirms that the missing piece was web accessibility
+being off. The keep-alive alone does not hold it on. Fatih then reported that
+the keyboard opened but closed again before he reached it with the cursor.
+
+**Likely cause of the closing, not proven:** an open keyboard closed as soon
+as the reported focus was not a text field (`role=...`). YouTube shows a
+suggestion list under the search box. With real mouse-moved events, passing
+over it highlights entries, and Chromium may report the highlighted entry as
+the focus.
+
+**Change (within the approved keyboard task):**
+- `FocusKeyboard.sync(clicked=False)` now closes the keyboard only in these
+  cases:
+  - focus on a password field;
+  - another app in front;
+  - after a click outside the keyboard (`clicked=True`) onto something that is
+    not a text field. An empty focus never closes it.
+- A focus change without a click keeps the keyboard. Typing then goes to the
+  same app, as before.
+- `Toolbar.click` does not schedule the after-click check for clicks on the
+  keyboard panel (`FocusKeyboard.covers`). After a click elsewhere,
+  `pending_actions` calls `sync(clicked=True)` on an open keyboard.
+- Every close is logged as `keyboard closed: <reason>`, so the next run shows
+  why.
+
+**Tests:**
+- Updated the momentary-focus test and added a toolbar test: a click on the
+  keyboard does not close it, and a click outside triggers the check.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1110
+  passed, 16 failed. The failures are the same SVR tests, which need
+  scikit-learn.
+- `uvx ruff check .` passed. `uvx ruff format --check .` first reported one
+  file to reformat (`macos_keyboard.py`); after `uvx ruff format .` it passes.
+- `git diff --check` was clean.
+
+**Still open:** keeping web accessibility on without the Brave start flag. The
+keep-alive stays in the code, because it is harmless and may help Electron
+apps, but it did not suffice for Brave. A Brave start with
+`--force-renderer-accessibility` (for example a launcher) is the working
+option. Setting that up on Fatih's Mac is his decision. No live run of the
+close rule yet.
+
+## 2026-12-08 21:00 +03:00 — Issue #176: close rule confirmed live; cause corrected; page wake on click
+
+**Live (Fatih, Brave with `--force-renderer-accessibility`):** "tamam oldu".
+- 20:42:45: the keyboard opened on YouTube search. At 20:42:58 it closed with
+  `click outside (role=AXWebArea)`.
+- 20:43:27: it opened again. At 20:43:49 it closed with
+  `click outside (role=AXGroup)`.
+- The keyboard now stays open until a click outside it. The passive focus
+  changes behind the hover explanation were not logged, so that explanation
+  is still unconfirmed.
+
+**Fatih's observations:**
+- Chrome has the same problem as Brave.
+- Spotify opens the keyboard directly.
+- He wants this to work for Çağrı after a pull, without a special Brave
+  launcher. In-app approach approved.
+
+**Correction to the earlier entries:** an agent read the current Chromium
+source.
+- `content/browser/accessibility/browser_accessibility_state_impl.cc` at
+  HEAD has **no** "≥3 input events in 30 s" auto-disable. That rule, from an
+  earlier search result, belongs to an older Chromium.
+- Its only disabling is for WebContents hidden at least 5 min (±20 s), behind
+  `features::kProgressiveAccessibilityPhase2`.
+- Accessibility is added in stages through the `OnPropertiesUsed*` hooks. The
+  web page mode is added when the page content is queried.
+- `--force-renderer-accessibility` installs a fixed complete mode.
+  `chrome_browser_application_mac.mm`, which handles `AXEnhancedUserInterface`,
+  could not be read (HTTP 503).
+- The earlier statement that mouse-moved events made Chromium turn
+  accessibility off is therefore **not supported**. The new working hypothesis,
+  also unproven: the page part is never switched on unless the page itself is
+  queried.
+- Why the warp-era 15:03 run worked is not explained.
+
+**Change (same approved task and branch):**
+- `WebAccessibility.wake(app, point)` repeats the request at once and asks the
+  app what lies under the click point (`AXUIElementCopyElementAtPosition`).
+  That is a query into the page content. It logs only the hit role and the
+  error code.
+- After a click, if the keyboard finds `no_focus` in a Chromium-based app, the
+  toolbar wakes the page under the click point. It then looks once more after
+  0.3 s. The log line carries `(retry)`.
+- `FocusKeyboard.focused()` also asks the frontmost app directly when the
+  system-wide query returns nothing.
+- The per-second keep-alive does not hit-test, to avoid blocking the 30 fps
+  loop.
+
+**Tests:**
+- Added a retry test (one retry, only on `no_focus`) and a wake hit-test test.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1112
+  passed, 16 failed. The failures are the same SVR tests, which need
+  scikit-learn.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Pending:** Fatih's live check with Brave and Chrome started **normally**.
+The log will show `web accessibility wake: hit …` and
+`keyboard after click: … (retry)`.
+
+**Fatih's alternative idea:** real mouse events only near the top and bottom
+of the screen, and the old warp in the middle. Not implemented.
+- It would keep the Dock, the menu bar and the Spaces bar working.
+- It would lose hover in the middle of the screen, including YouTube's player
+  controls outside full screen.
+- If the cause is not mouse events, it may not help the keyboard at all.
+- This is to be decided after the live check.
+
+## 2026-12-08 21:10 +03:00 — Issue #176: first live run of the page wake; longer retry
+
+**Live (Fatih, Brave started normally):** "denedim brave de açıldı". The log
+shows a mixed result:
+- 20:59:27 and 20:59:30: `no_focus`, then `web accessibility wake: hit
+  AXGroup` / `hit AXScrollArea` (error 0), then `no_focus (retry)` 0.3 s
+  later.
+- 21:02:22: the same, but the retry came only 20 ms after the wake. The retry
+  time was counted from the loop's `now`, taken before a 168 ms reveal. This
+  is a bug.
+- 21:04:01: a click gave `role=AXWebArea`, so the page now exposed itself.
+- 21:04:04: the keyboard opened on `AXComboBox`.
+
+**Reading:** the wake probably makes the page expose its content, but not
+within 0.3 s. On a page not yet woken, the first click fails and a later click
+works. This is not proven: about 1.5 min passed between the last wake and the
+success.
+
+**Change:** after the single wake, the keyboard looks again up to 3 times, at
+0.3, 0.6 and 1.0 s (about 1.9 s in total). Each wait is counted from
+`time.monotonic()` after the previous attempt. Log lines carry `(retry n)`.
+
+**Tests:**
+- The retry tests were rewritten: the page is woken once, waits count from
+  the current time, retries stop after 3, and other reasons wake nothing.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1113
+  passed, 16 failed. The failures are the same SVR tests.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Pending:**
+- Live check on the first click in a fresh Brave, and in Chrome.
+
+## 2026-12-08 21:20 +03:00 — Issue #176: Brave works, Chrome does not; keyboard stuck in Chrome
+
+**Live (Fatih):** "brave de açılıyor chrome da açılmıyor chromada birde
+klavye sürekli ekranda kalıyor".
+
+**Log:**
+- 21:08:49: Brave, a click near the bottom of the window gave `no_focus`, the
+  wake returned error -25204, and the keyboard opened on `AXTextField` at
+  `(retry 1)`.
+- 21:09:13–21:09:20, Chrome page: 4 clicks each gave `no_focus`, the wake hit
+  `AXScrollArea` (error 0), and retries 1 and 2 also gave `no_focus`. Each
+  following click came before retry 3.
+- 21:09:21: the keyboard opened on Chrome's address bar (`AXTextField`).
+- After that, 6 page clicks produced no close line: each read `no_focus`,
+  which the close rule ignored, so the keyboard stayed open.
+- 21:10:10 (likely Brave): YouTube search opened the keyboard
+  (`AXComboBox`). A click on the page closed it.
+
+**Reading:** in Chrome the hit test stops at the page's outer scroll area and
+does not reach page content. Brave's hit returned a page element (`AXGroup`
+earlier). The cause of the difference is unknown.
+
+**Changes:**
+- **Close rule:** `sync(clicked_at=point)`. A click outside the keyboard
+  closes it if focus reads a non-text element (as before), or if it reads no
+  focus and the click was outside the target field's frame (`on_field`, from
+  `AXPosition`/`AXSize`). A click on the field itself keeps the keyboard.
+- **Chrome wake, a guess:** `wake` also reads the roles of up to 8 children
+  of the hit element. This queries one level into the scroll area, where the
+  page root should be. The log line lists the child roles.
+
+**Tests:**
+- Close-rule test updated; `on_field` frame test added.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1114
+  passed, 16 failed. The failures are the same SVR tests.
+- `uvx ruff check .` passed. `uvx ruff format .` reformatted one file, after
+  which `--check` reports 419 files formatted.
+- `git diff --check` was clean.
+
+**Pending:** a live check in Chrome. The log should show
+`wake: hit AXScrollArea children [...]` and whether a retry opens the
+keyboard. Also check that the keyboard now closes when the page is clicked.
+
+## 2026-12-08 21:30 +03:00 — Issue #176: Chrome blocked by our own repeated request; now asked once
+
+**Live (Fatih, Chrome):** "chrome da denedim açılmadı".
+- The close rule worked: at 21:16:04 the log shows
+  `keyboard closed: click outside (no_focus)`.
+- Six page clicks each gave `no_focus`, and the wake reported
+  `hit AXScrollArea children []` (one hit was `AXButton`). All three retries
+  failed every time. Chrome exposed no page content at all.
+
+**Source (agent read of
+`github.com/chromium/chromium/blob/main/chrome/browser/chrome_browser_application_mac.mm`;
+googlesource returned 503):**
+- `accessibilitySetValue:forAttribute:` passes `AXEnhancedUserInterface` to
+  `enableScreenReaderCompleteModeAfterDelay:`. That method delays the change
+  "until there are no more state change requests within a two-second window"
+  (`kTwoSecondDelay = 2.0`), and every request cancels the pending one. When
+  the change happens, it enables `kAXModeComplete | kScreenReader`.
+- The only exception is VoiceOver already being on. There is no same-value
+  check.
+- `AXManualAccessibility` is not handled in that file.
+- When no mode is active, reading the app's `accessibilityRole` enables
+  `kAXModeBasic`, or only `kNativeAPIs` if the Sonoma refinements flag is on.
+  `kSonomaAccessibilityActivationRefinements` is `FEATURE_DISABLED_BY_DEFAULT`.
+
+**Cause in our code:** the per-second keep-alive added earlier in this PR set
+`AXEnhancedUserInterface` again every ~1 s. That restarted Chrome's 2 s wait
+before it could ever finish. Brave apparently got its page enabled by
+another route (its wake hits reached page elements); why Brave differs is not
+explained. The original 15:03 → 20:10 Brave regression, from before the
+keep-alive existed, is still unexplained.
+
+**Change:**
+- `AXManualAccessibility` and `AXEnhancedUserInterface` are set once per
+  process (logged as `web accessibility requested for pid …`), as the code did
+  before this PR.
+- About every second, the keep-alive only reads the app's `AXRole` (the
+  activation signal above) and `AXFocusedUIElement`.
+- `wake` (forced) sets nothing again. It reads the role and hit-tests the
+  page.
+
+**Tests:**
+- The keep-alive test now checks a single set followed by repeated role reads.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1114
+  passed, 16 failed. The failures are the same SVR tests.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Pending:**
+- A live check in Chrome after a fresh start. Expected: about 2 s after Chrome
+  comes to the front, the page is exposed.
+- Brave must be re-checked, since its path changed too.
+
+## 2026-12-08 21:35 +03:00 — Issue #176: live pass in Chrome and Brave
+
+**Live (Fatih):** "chrome da denedim açıldı, brave dede açıldı".
+
+**Log:**
+- 21:22:54: `web accessibility requested for pid 42716`. The keyboard opened
+  on `AXTextField` at `(retry 1)`. Keyboards opened on `AXComboBox` at
+  21:23:12 and 21:23:49, and closed on clicks outside at 21:23:06 and 21:23:25.
+- For the second browser (pid 42777): the request was sent once at
+  21:23:44.73. Retries at +0.3 s and +0.9 s still gave `no_focus` (the wake
+  hit `AXScrollArea children []`). At 21:23:46.68 the page read `AXWebArea`
+  (exposed), and at 21:23:49 the keyboard opened on `AXComboBox`. The
+  ~1.9 s gap matches Chrome's documented 2 s wait.
+
+**Status:**
+- Acceptance for the approved keyboard work is met on Fatih's Mac in both
+  browsers. Spotify search works through the free rail keyboard (earlier
+  report).
+- Not measured: CPU cost, or behaviour on Çağrı's Mac.
+- Still unexplained: the first Brave regression (15:03 → 20:10, before any
+  keep-alive existed).
+- PR #178 awaits human review and merge. After the merge,
+  `fix/desktop-cursor-mouse-moved` (only e96f431, carried here) can be
+  deleted.

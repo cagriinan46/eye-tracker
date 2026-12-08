@@ -157,3 +157,78 @@ def test_macos_pointer_glides_inside_window_and_resets_on_viewport_change(monkey
     native.frame = Rect(200, 100, 1000, 800)
     pointer._tick()
     assert warps[-1] == (700, 500)
+
+
+def _fake_quartz(monkeypatch, module, create_fails=False):
+    import types
+
+    calls = []
+    quartz = types.SimpleNamespace(
+        kCGEventMouseMoved=5,
+        kCGMouseButtonLeft=0,
+        kCGMouseEventDeltaX=4,
+        kCGMouseEventDeltaY=5,
+        kCGHIDEventTap=0,
+        CGEventCreateMouseEvent=lambda source, kind, point, button: (
+            None if create_fails else {"kind": kind, "point": point}
+        ),
+        CGEventSetIntegerValueField=lambda event, field, value: event.__setitem__(field, value),
+        CGEventPost=lambda tap, event: calls.append(("post", tap, event)),
+        CGWarpMouseCursorPosition=lambda point: calls.append(("warp", point)) or 0,
+    )
+    monkeypatch.setattr(module, "Quartz", quartz)
+    return calls
+
+
+def test_desktop_cursor_posts_a_mouse_moved_event(monkeypatch):
+    """Issue #176: hover (YouTube controls, Dock, Spaces bar) needs a moved event."""
+    import pytest
+
+    module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    calls = _fake_quartz(monkeypatch, module)
+    module.move_cursor((100.0, 1079.0), (96.4, 1070.0))
+    assert calls == [("post", 0, {"kind": 5, "point": (100.0, 1079.0), 4: 4, 5: 9})]
+    assert not any(call[0] == "warp" for call in calls)
+    calls.clear()
+    module.move_cursor((10.0, 20.0))  # first point: no previous, so no delta fields
+    assert calls == [("post", 0, {"kind": 5, "point": (10.0, 20.0)})]
+
+
+def test_desktop_cursor_falls_back_to_the_warp(monkeypatch):
+    import pytest
+
+    module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    calls = _fake_quartz(monkeypatch, module, create_fails=True)
+    module.move_cursor((10.0, 20.0), (0.0, 0.0))
+    assert calls == [("warp", (10.0, 20.0))]
+    module.Quartz.CGWarpMouseCursorPosition = lambda point: 1
+    with pytest.raises(RuntimeError, match="imleci"):
+        module.move_cursor((10.0, 20.0))
+
+
+def test_desktop_display_moves_only_when_the_cursor_changes(monkeypatch):
+    import types
+
+    import pytest
+
+    module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    moves = []
+    monkeypatch.setattr(module, "move_cursor", lambda point, previous: moves.append(point))
+    ring = types.SimpleNamespace(
+        setFrame_display_=lambda *a: None, isVisible=lambda: True, orderFrontRegardless=None
+    )
+    desktop = types.SimpleNamespace(
+        cursor=types.SimpleNamespace(update=lambda now, point: point),
+        cursor_trail=[],
+        last_cursor=None,
+        last_ring=None,
+        ring=ring,
+        size=(1440, 900),
+        magnet=types.SimpleNamespace(locked=None),
+        ring_locked=False,
+    )
+    display = module.MacOSDesktop.display
+    display(desktop, 0.0, (5.0, 5.0), (5.0, 5.0))
+    display(desktop, 0.1, (5.0, 5.0), (5.0, 5.0))
+    display(desktop, 0.2, (6.0, 5.0), (6.0, 5.0))
+    assert moves == [(5.0, 5.0), (6.0, 5.0)]

@@ -110,6 +110,7 @@ RENDERER_HELPERS = (
     "*.framework/Versions/*/Helpers/* Helper (Renderer).app",
 )
 WEB_ACCESSIBILITY_ATTRIBUTES = ("AXManualAccessibility", "AXEnhancedUserInterface")
+WAKE_CHILDREN = 8
 _chromium_bundles = {}
 
 
@@ -168,8 +169,18 @@ class WebAccessibility:
             error, hit = AX.AXUIElementCopyElementAtPosition(
                 element, float(point[0]), float(point[1]), None
             )
-            role = attribute(hit, "AXRole") if error == 0 and hit is not None else None
-            logger.info("web accessibility wake: hit %s (error %s)", role, error)
+            role = children = None
+            if error == 0 and hit is not None:
+                role = attribute(hit, "AXRole")
+                # Chrome answered with the page's outer scroll area; reading one
+                # level further touches the page root itself (Issue #176).
+                children = [
+                    attribute(child, "AXRole")
+                    for child in list(attribute(hit, "AXChildren") or ())[:WAKE_CHILDREN]
+                ]
+            logger.info(
+                "web accessibility wake: hit %s children %s (error %s)", role, children, error
+            )
         return True
 
     def wake(self, app, point):
@@ -266,14 +277,15 @@ class FocusKeyboard:
             return None
         return app.processIdentifier()
 
-    def sync(self, clicked=False):
+    def sync(self, clicked_at=None):
         """Follow the focus; return False once the keyboard has been put away.
 
         Another text field takes over the keyboard. A password field closes it.
         A free keyboard follows the frontmost app. Otherwise, while the same app
-        stays in front, only a click outside the keyboard (``clicked``) onto
-        something that is not a text field closes it: passing over a web page's
-        suggestion list may move the reported focus (Issue #176, YouTube search).
+        stays in front, only a click outside the keyboard (``clicked_at``) closes
+        it: passing over a web page's suggestion list may move the reported focus
+        (Issue #176, YouTube search). A click that reads no focus closes it unless
+        it landed on the field itself: Chrome's pages may read as no focus at all.
         """
         current = self.focused()
         if current is not None:
@@ -289,9 +301,23 @@ class FocusKeyboard:
             return True
         if front != self.target[0]:
             return self.close("another app in front")
-        if clicked and self.reason != "no_focus":
+        if clicked_at is not None and (self.reason != "no_focus" or not self.on_field(clicked_at)):
             return self.close(f"click outside ({self.reason})")
         return True
+
+    def on_field(self, point):
+        """Whether a screen point (top-left origin, as AX uses) is on the target field."""
+        element = self.target[1] if self.target else None
+        if element is None:
+            return False
+        position = ax_geometry(attribute(element, "AXPosition"), AX.kAXValueCGPointType)
+        size = ax_geometry(attribute(element, "AXSize"), AX.kAXValueCGSizeType)
+        if position is None or size is None:
+            return False
+        x, y = point
+        return (
+            position.x <= x < position.x + size.width and position.y <= y < position.y + size.height
+        )
 
     def close(self, why):
         logger.info("keyboard closed: %s", why)

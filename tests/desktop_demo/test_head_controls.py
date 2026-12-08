@@ -487,10 +487,14 @@ def test_focused_keyboard_survives_a_momentary_empty_focus() -> None:
     focus[1] = "role=AXStaticText"
     assert keyboard.sync() and keyboard.target == field
     # A click outside the keyboard onto something that is not a field closes it.
-    assert not keyboard.sync(clicked=True) and keyboard.target is None
+    assert not keyboard.sync(clicked_at=(10, 10)) and keyboard.target is None
+    # A click that reads no focus keeps it only when it landed on the field
+    # (Chrome: a page that exposes nothing reads as no focus everywhere).
     keyboard.target = field
-    focus[1] = "no_focus"  # an empty focus after a click is not a reason to close
-    assert keyboard.sync(clicked=True) and keyboard.target == field
+    focus[1] = "no_focus"
+    keyboard.on_field = lambda point: point == (600, 150)
+    assert keyboard.sync(clicked_at=(600, 150)) and keyboard.target == field
+    assert not keyboard.sync(clicked_at=(300, 400)) and keyboard.target is None
 
 
 def test_clicks_on_the_keyboard_never_close_it_and_clicks_outside_check_it(monkeypatch):
@@ -501,7 +505,7 @@ def test_clicks_on_the_keyboard_never_close_it_and_clicks_outside_check_it(monke
         target=(123, object()),
         key_at=lambda *args: None,
         covers=lambda x, y, height: x < 100,
-        sync=lambda clicked=False: synced.append(clicked) or True,
+        sync=lambda clicked_at=None: synced.append(clicked_at) or True,
         reveal=lambda: pytest.fail("an open keyboard is not revealed again"),
     )
     monkeypatch.setattr(module.Quartz, "CGEventPost", lambda tap, event: None)
@@ -510,7 +514,7 @@ def test_clicks_on_the_keyboard_never_close_it_and_clicks_outside_check_it(monke
     t.click("left", (500, 300))  # outside it
     assert t.reveal_after is not None
     t.pending_actions(t.reveal_after + 0.01)
-    assert synced == [True] and t.reveal_after is None
+    assert synced == [(500, 300)] and t.reveal_after is None
 
 
 def test_free_keyboard_suggests_from_typed_letters_and_learns_nothing(monkeypatch) -> None:
@@ -1156,3 +1160,18 @@ def test_wake_queries_the_page_under_the_point(monkeypatch):
     assert web.update(app)
     assert web.wake(app, (600, 150))  # within the period, but forced
     assert calls == [("app", 600.0, 150.0)]
+
+
+def test_on_field_uses_the_fields_screen_frame(monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
+    keyboard = module.FocusKeyboard.__new__(module.FocusKeyboard)
+    values = {
+        "AXPosition": module.AX.AXValueCreate(module.AX.kAXValueCGPointType, (500, 130)),
+        "AXSize": module.AX.AXValueCreate(module.AX.kAXValueCGSizeType, (300, 40)),
+    }
+    monkeypatch.setattr(module, "attribute", lambda element, name: values.get(name))
+    keyboard.target = (1, object())
+    assert keyboard.on_field((600, 150))
+    assert not keyboard.on_field((600, 200)) and not keyboard.on_field((499, 150))
+    keyboard.target = (1, None)  # a free keyboard has no field
+    assert not keyboard.on_field((600, 150))

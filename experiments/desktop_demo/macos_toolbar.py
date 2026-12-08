@@ -1083,7 +1083,7 @@ class Toolbar:
         if self.reveal_after is not None and now >= self.reveal_after:
             self.reveal_after = None
             if not self.paused and self.keyboard.target is not None:
-                self.keyboard.sync(clicked=True)
+                self.keyboard.sync(clicked_at=self.reveal_point)
             elif not self.paused:
                 started = time.perf_counter()
                 revealed = self.keyboard.reveal()

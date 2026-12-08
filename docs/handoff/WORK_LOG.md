@@ -2723,3 +2723,46 @@ success.
 
 **Pending:**
 - Live check on the first click in a fresh Brave, and in Chrome.
+
+## 2026-12-08 21:20 +03:00 — Issue #176: Brave works, Chrome does not; keyboard stuck in Chrome
+
+**Live (Fatih):** "brave de açılıyor chrome da açılmıyor chromada birde
+klavye sürekli ekranda kalıyor".
+
+**Log:**
+- 21:08:49: Brave, a click near the bottom of the window gave `no_focus`, the
+  wake returned error -25204, and the keyboard opened on `AXTextField` at
+  `(retry 1)`.
+- 21:09:13–21:09:20, Chrome page: 4 clicks each gave `no_focus`, the wake hit
+  `AXScrollArea` (error 0), and retries 1 and 2 also gave `no_focus`. Each
+  following click came before retry 3.
+- 21:09:21: the keyboard opened on Chrome's address bar (`AXTextField`).
+- After that, 6 page clicks produced no close line: each read `no_focus`,
+  which the close rule ignored, so the keyboard stayed open.
+- 21:10:10 (likely Brave): YouTube search opened the keyboard
+  (`AXComboBox`). A click on the page closed it.
+
+**Reading:** in Chrome the hit test stops at the page's outer scroll area and
+does not reach page content. Brave's hit returned a page element (`AXGroup`
+earlier). The cause of the difference is unknown.
+
+**Changes:**
+- **Close rule:** `sync(clicked_at=point)`. A click outside the keyboard
+  closes it if focus reads a non-text element (as before), or if it reads no
+  focus and the click was outside the target field's frame (`on_field`, from
+  `AXPosition`/`AXSize`). A click on the field itself keeps the keyboard.
+- **Chrome wake, a guess:** `wake` also reads the roles of up to 8 children
+  of the hit element. This queries one level into the scroll area, where the
+  page root should be. The log line lists the child roles.
+
+**Tests:**
+- Close-rule test updated; `on_field` frame test added.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1114
+  passed, 16 failed. The failures are the same SVR tests.
+- `uvx ruff check .` passed. `uvx ruff format .` reformatted one file, after
+  which `--check` reports 419 files formatted.
+- `git diff --check` was clean.
+
+**Pending:** a live check in Chrome. The log should show
+`wake: hit AXScrollArea children [...]` and whether a retry opens the
+keyboard. Also check that the keyboard now closes when the page is clicked.

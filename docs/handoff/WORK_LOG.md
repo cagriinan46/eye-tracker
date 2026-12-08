@@ -2514,7 +2514,7 @@ turns it back on. `WebAccessibility` asked each browser process only once.
 Before the hover fix the cursor was warped, so Chromium saw no mouse events
 between clicks. Now it sees about 30 mouse-moved events per second.
 
-**Changes (approved by Fatih; branch `fix/176-keyboard-web-accessibility`, new PR because #177 was already merged):**
+**Changes (approved by Fatih; branch `fix/176-keyboard-web-accessibility`, new PR #178 because #177 was already merged):**
 - `WebAccessibility.update` repeats the request to the frontmost
   Chromium-based app about every 1 s (the existing 0.4 s screen check, rate
   limited). It sets `AXManualAccessibility` (Electron) and

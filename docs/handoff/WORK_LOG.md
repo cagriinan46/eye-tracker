@@ -2472,6 +2472,26 @@ clicks and scroll is the remaining acceptance step.
 
 **Publication:** commit 1ccec2a on `fix/desktop-cursor-mouse-moved`, [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177) open, pending human review and Fatih's live check.
 
+## 2026-12-08 — merge record: PR #177; live check of the hover fix
+
+Verified on GitHub: [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177)
+is **MERGED** into `main` (2026-12-08T11:50:42Z, squash 3f8ac79, by
+MFatihErdemir). It contains the code change (1ccec2a) and the PR-number record
+(ab6b2aa).
+
+**Live check (Fatih, 2026-12-08):** after trying the branch, Fatih reported
+"güzel çalışıyor". He did not confirm the four checks (YouTube controls, Dock,
+F3 Spaces bar, clicks and scroll) one by one, and nothing was measured. This
+note was committed as e96f431 on `fix/desktop-cursor-mouse-moved` 14 s after
+the merge, so it is not on `main`. It is carried here instead.
+
+**Process note:** the follow-up below was first committed on local `main`,
+because the checkout had moved to `main` after the merge. The push was
+rejected by the branch rule, so nothing reached `origin/main`. The commit was
+moved to `fix/176-keyboard-web-accessibility`, and local `main` was reset to
+`origin/main`. The old branch `fix/desktop-cursor-mouse-moved` keeps only
+e96f431, whose content is here. It can be deleted once this PR is merged.
+
 ## 2026-12-08 — Issue #176 follow-up: keyboard regression and a free rail keyboard
 
 **Report (Fatih, after the hover fix):** "youtubeda klavye açılmıyor". At noon,
@@ -2494,7 +2514,7 @@ turns it back on. `WebAccessibility` asked each browser process only once.
 Before the hover fix the cursor was warped, so Chromium saw no mouse events
 between clicks. Now it sees about 30 mouse-moved events per second.
 
-**Changes (approved by Fatih, same branch and PR #177):**
+**Changes (approved by Fatih; branch `fix/176-keyboard-web-accessibility`, new PR because #177 was already merged):**
 - `WebAccessibility.update` repeats the request to the frontmost
   Chromium-based app about every 1 s (the existing 0.4 s screen check, rate
   limited). It sets `AXManualAccessibility` (Electron) and

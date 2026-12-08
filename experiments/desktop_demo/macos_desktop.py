@@ -73,6 +73,32 @@ def desktop_point(point, viewport, size):
     )
 
 
+def move_cursor(point, previous=None):
+    """Move the system cursor the way a real mouse does (Issue #176).
+
+    CGWarpMouseCursorPosition moves the cursor without a mouse-moved event, so
+    hover never reacted: YouTube's player controls, the auto-hidden Dock, the
+    Mission Control Spaces bar and hot corners. A mouse-moved event posted at
+    the HID tap moves the cursor and is seen like a physical mouse's. The warp
+    remains the fallback if the event cannot be created.
+    """
+    event = Quartz.CGEventCreateMouseEvent(
+        None, Quartz.kCGEventMouseMoved, point, Quartz.kCGMouseButtonLeft
+    )
+    if event is None:
+        if Quartz.CGWarpMouseCursorPosition(point) != 0:
+            raise RuntimeError("macOS imleci hareket ettiremedi.")
+        return
+    if previous is not None:
+        Quartz.CGEventSetIntegerValueField(
+            event, Quartz.kCGMouseEventDeltaX, round(point[0] - previous[0])
+        )
+        Quartz.CGEventSetIntegerValueField(
+            event, Quartz.kCGMouseEventDeltaY, round(point[1] - previous[1])
+        )
+    Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+
 class DesktopStats:
     """Every 5 s, log aggregate desktop-loop numbers (no images, no positions)."""
 
@@ -277,8 +303,7 @@ class MacOSDesktop:
         if cursor is not None:
             self.cursor_trail.append((now, cursor))
         if cursor != self.last_cursor:
-            if Quartz.CGWarpMouseCursorPosition(cursor) != 0:
-                raise RuntimeError("macOS imleci hareket ettiremedi.")
+            move_cursor(cursor, self.last_cursor)
             self.last_cursor = cursor
         center = tuple(map(round, aim))
         if self.last_ring != center:

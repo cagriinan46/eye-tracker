@@ -2418,3 +2418,56 @@ Verified: [PR #172](https://github.com/cagriinan46/eye-tracker/pull/172) is
 (preregistered FAIL) and the recorder fix. PR #173 then conflicted only in
 WORK_LOG and CURRENT_STATE. `main` was merged in, and the entries of both
 branches were ordered by time.
+
+## 2026-12-08 — merge record: PRs #173, #174, #175
+
+Verified on GitHub: [PR #173](https://github.com/cagriinan46/eye-tracker/pull/173)
+(nose-tip pointer) is **MERGED** (2026-12-01T11:56:02Z, 30f03b2).
+[PR #174](https://github.com/cagriinan46/eye-tracker/pull/174) (head controls)
+and [PR #175](https://github.com/cagriinan46/eye-tracker/pull/175) (setup,
+preferences, command rail) are **MERGED** (2026-12-02, 895eb66 and 46ddd15).
+The CURRENT_STATE row that said "PR #173 pending review" is corrected by a new
+row; the old row is kept.
+
+## 2026-12-08 — Issue #176: desktop cursor posts mouse-moved events
+
+**Report (Fatih):** with the head cursor, YouTube's player controls did not
+appear at the bottom of the video, the auto-hidden Dock did not open at the
+bottom edge, and in Mission Control (F3) the Spaces bar at the top did not
+expand, so desktops could not be switched. "Bilgisayar onu tam bir imleç gibi
+algılamıyor."
+
+**Cause:** `MacOSDesktop.display()` moved the cursor with
+`CGWarpMouseCursorPosition`. That repositions the cursor without a mouse-moved
+event. Browser `mousemove`, the Dock, Mission Control and hot corners react
+to mouse-moved events, so they never saw the cursor arrive. The cursor could
+reach the edges (`desktop_point` clamps to `size - 1`), and the ring and hint
+panels already ignore mouse events, so neither was the cause.
+
+**Change (approved by Fatih, branch `fix/desktop-cursor-mouse-moved`):** new
+`move_cursor(point, previous)` in `experiments/desktop_demo/macos_desktop.py`
+posts a `kCGEventMouseMoved` event at `kCGHIDEventTap` with the delta fields
+set. If the event cannot be created it falls back to the warp, as before.
+The brief warps before clicks and scrolls in `macos_toolbar.py` are
+unchanged. No new dependency or permission: clicks already use `CGEventPost`.
+The cursor is not moved while a physical button is held, so no drag event is
+needed.
+
+**Tests:** three synthetic tests in `tests/desktop_demo/test_pointer_display.py`
+(event posted with deltas, warp fallback and its error, no move when the cursor
+is unchanged).
+- `.venv` in this checkout has no interpreter, so the suite ran with the head
+  launcher runtime: `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`.
+  Result: 1105 passed, 16 failed. All 16 failures are the SVR tests
+  (`tests/gaze/test_svr_calibration.py` 13, `tests/test_live_svr_demo.py` 3),
+  which need scikit-learn, missing from that runtime (the same failures as on
+  2026-12-01).
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Not verified:** there has been no live run. Whether the Dock, hot corners and
+the Spaces bar react to posted events can only be checked on the Mac. Fatih's
+live check of YouTube controls, the Dock, the F3 Spaces bar, and unchanged
+clicks and scroll is the remaining acceptance step.
+
+**Publication:** commit 1ccec2a on `fix/desktop-cursor-mouse-moved`, [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177) open, pending human review and Fatih's live check.

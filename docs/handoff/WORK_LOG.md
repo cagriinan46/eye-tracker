@@ -2471,3 +2471,8 @@ live check of YouTube controls, the Dock, the F3 Spaces bar, and unchanged
 clicks and scroll is the remaining acceptance step.
 
 **Publication:** commit 1ccec2a on `fix/desktop-cursor-mouse-moved`, [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177) open, pending human review and Fatih's live check.
+
+**Live check (Fatih, 2026-12-08):** after trying the branch, Fatih reported
+"güzel çalışıyor". The report did not list the four checks (YouTube controls,
+Dock, F3 Spaces bar, clicks/scroll) one by one, and nothing was measured.
+PR #177 still awaits human review and merge.

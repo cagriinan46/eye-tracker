@@ -2818,3 +2818,28 @@ keep-alive existed, is still unexplained.
 - A live check in Chrome after a fresh start. Expected: about 2 s after Chrome
   comes to the front, the page is exposed.
 - Brave must be re-checked, since its path changed too.
+
+## 2026-12-08 21:35 +03:00 — Issue #176: live pass in Chrome and Brave
+
+**Live (Fatih):** "chrome da denedim açıldı, brave dede açıldı".
+
+**Log:**
+- 21:22:54: `web accessibility requested for pid 42716`. The keyboard opened
+  on `AXTextField` at `(retry 1)`. Keyboards opened on `AXComboBox` at
+  21:23:12 and 21:23:49, and closed on clicks outside at 21:23:06 and 21:23:25.
+- For the second browser (pid 42777): the request was sent once at
+  21:23:44.73. Retries at +0.3 s and +0.9 s still gave `no_focus` (the wake
+  hit `AXScrollArea children []`). At 21:23:46.68 the page read `AXWebArea`
+  (exposed), and at 21:23:49 the keyboard opened on `AXComboBox`. The
+  ~1.9 s gap matches Chrome's documented 2 s wait.
+
+**Status:**
+- Acceptance for the approved keyboard work is met on Fatih's Mac in both
+  browsers. Spotify search works through the free rail keyboard (earlier
+  report).
+- Not measured: CPU cost, or behaviour on Çağrı's Mac.
+- Still unexplained: the first Brave regression (15:03 → 20:10, before any
+  keep-alive existed).
+- PR #178 awaits human review and merge. After the merge,
+  `fix/desktop-cursor-mouse-moved` (only e96f431, carried here) can be
+  deleted.

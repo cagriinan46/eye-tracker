@@ -2690,3 +2690,36 @@ of the screen, and the old warp in the middle. Not implemented.
   controls outside full screen.
 - If the cause is not mouse events, it may not help the keyboard at all.
 - This is to be decided after the live check.
+
+## 2026-12-08 21:10 +03:00 — Issue #176: first live run of the page wake; longer retry
+
+**Live (Fatih, Brave started normally):** "denedim brave de açıldı". The log
+shows a mixed result:
+- 20:59:27 and 20:59:30: `no_focus`, then `web accessibility wake: hit
+  AXGroup` / `hit AXScrollArea` (error 0), then `no_focus (retry)` 0.3 s
+  later.
+- 21:02:22: the same, but the retry came only 20 ms after the wake. The retry
+  time was counted from the loop's `now`, taken before a 168 ms reveal. This
+  is a bug.
+- 21:04:01: a click gave `role=AXWebArea`, so the page now exposed itself.
+- 21:04:04: the keyboard opened on `AXComboBox`.
+
+**Reading:** the wake probably makes the page expose its content, but not
+within 0.3 s. On a page not yet woken, the first click fails and a later click
+works. This is not proven: about 1.5 min passed between the last wake and the
+success.
+
+**Change:** after the single wake, the keyboard looks again up to 3 times, at
+0.3, 0.6 and 1.0 s (about 1.9 s in total). Each wait is counted from
+`time.monotonic()` after the previous attempt. Log lines carry `(retry n)`.
+
+**Tests:**
+- The retry tests were rewritten: the page is woken once, waits count from
+  the current time, retries stop after 3, and other reasons wake nothing.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1113
+  passed, 16 failed. The failures are the same SVR tests.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Pending:**
+- Live check on the first click in a fresh Brave, and in Chrome.

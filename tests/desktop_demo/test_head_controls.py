@@ -1085,32 +1085,50 @@ def test_macos_window_handoff_hides_settings_and_can_restore_window(monkeypatch)
     assert calls == ["hide", "settings", "show", "activate", "hide"]
 
 
-def test_a_click_on_a_web_page_without_focus_wakes_it_and_looks_once_more():
+def test_a_click_on_a_web_page_without_focus_wakes_it_and_looks_again(monkeypatch):
     """Issue #176: YouTube search read as no focus until the page was queried."""
     module, t = _toolbar()
+    clock = [10.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
     t.paused = False
-    t.hide = lambda: None
-    reasons = iter(["no_focus", "no_focus"])
+    shown = []
+    t.hide = lambda: shown.append(1)
+    answers = iter([False, False, False, True])
     woken = []
     t.keyboard = SimpleNamespace(target=None, reason="?")
 
     def reveal():
-        t.keyboard.reason = next(reasons)
-        return False
+        t.keyboard.reason = "no_focus"
+        return next(answers)
 
     t.keyboard.reveal = reveal
     t.wake_web = lambda point: woken.append(point) or True
-    t.reveal_after, t.reveal_point = 1.0, (600, 150)
-    t.pending_actions(1.0)
-    assert woken == [(600, 150)] and t.reveal_retried
-    assert t.reveal_after == pytest.approx(1.0 + module.REVEAL_RETRY_SECONDS)
-    t.pending_actions(t.reveal_after)
-    assert woken == [(600, 150)] and t.reveal_after is None  # only one retry
-    # Other reasons (a click on a button or a page area) wake nothing.
+    t.reveal_after, t.reveal_point = 10.0, (600, 150)
+    for delay in module.REVEAL_RETRY_SECONDS[:3]:
+        t.pending_actions(clock[0])
+        assert t.reveal_after == pytest.approx(clock[0] + delay)  # counted from now
+        clock[0] = t.reveal_after
+    assert woken == [(600, 150)]  # the page is woken once
+    t.pending_actions(clock[0])
+    assert shown == [1] and t.reveal_after is None
+
+
+def test_retries_stop_and_other_reasons_wake_nothing(monkeypatch):
+    module, t = _toolbar()
+    monkeypatch.setattr(module.time, "monotonic", lambda: 0.0)
+    t.paused = False
+    woken = []
+    t.wake_web = lambda point: woken.append(point) or True
+    t.keyboard = SimpleNamespace(target=None, reason="?")
+    t.keyboard.reveal = lambda: setattr(t.keyboard, "reason", "no_focus") or False
+    t.reveal_after, t.reveal_point = 0.0, (1, 2)
+    for _ in range(len(module.REVEAL_RETRY_SECONDS) + 1):
+        t.pending_actions(t.reveal_after)
+    assert t.reveal_after is None and woken == [(1, 2)]
     t.keyboard.reveal = lambda: setattr(t.keyboard, "reason", "role=AXButton") or False
-    t.reveal_after, t.reveal_retried = 2.0, False
-    t.pending_actions(2.0)
-    assert woken == [(600, 150)] and t.reveal_after is None
+    t.reveal_after, t.reveal_retries = 0.0, 0
+    t.pending_actions(0.0)
+    assert woken == [(1, 2)] and t.reveal_after is None
 
 
 def test_wake_queries_the_page_under_the_point(monkeypatch):

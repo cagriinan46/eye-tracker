@@ -2471,3 +2471,82 @@ live check of YouTube controls, the Dock, the F3 Spaces bar, and unchanged
 clicks and scroll is the remaining acceptance step.
 
 **Publication:** commit 1ccec2a on `fix/desktop-cursor-mouse-moved`, [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177) open, pending human review and Fatih's live check.
+
+## 2026-12-08 — Issue #176 follow-up: keyboard regression and a free rail keyboard
+
+**Report (Fatih, after the hover fix):** "youtubeda klavye açılmıyor". At noon,
+on the old code, it had closed before he reached it; now it did not open at all.
+He also asked for the right rail's keyboard to open in any case, because in
+Spotify clicking the rail button did nothing: no text field was detected.
+
+**Evidence (`~/.eye-tracker/desktop-diagnostics.log`, keyboard lines and nearby
+action lines only):**
+- At 15:03 (old code), left clicks at about (540–650, 150), the YouTube search
+  box, opened the keyboard on `AXComboBox` four times.
+- At 20:10 (with the hover fix), four clicks in the same area gave `no_focus`.
+  A click on the Brave address bar (native browser UI) still opened the keyboard
+  on `AXTextField`.
+
+**Likely cause, not proven live:** Chromium automatically turns accessibility
+off after at least three user input events within 30 s with no accessibility
+request (`browser_accessibility_state_impl.cc`), and an accessibility request
+turns it back on. `WebAccessibility` asked each browser process only once.
+Before the hover fix the cursor was warped, so Chromium saw no mouse events
+between clicks. Now it sees about 30 mouse-moved events per second.
+
+**Changes (approved by Fatih, same branch and PR #177):**
+- `WebAccessibility.update` repeats the request to the frontmost
+  Chromium-based app about every 1 s (the existing 0.4 s screen check, rate
+  limited). It sets `AXManualAccessibility` (Electron) and
+  `AXEnhancedUserInterface`, and reads `AXFocusedUIElement`, which counts as
+  accessibility use. A 0.1 s messaging timeout keeps a hung app from blocking
+  the loop. `disable_all` clears both attributes.
+- `chromium_based(app)` replaces the bundle-ID list. Fatih asked whether
+  Chromium apps must always be added by hand; now they need not be. An app
+  counts as Chromium-based when its bundle has a `* Helper (Renderer).app`,
+  either in `Contents/Frameworks` (Electron, CEF) or under
+  `*.framework/Versions/*/Helpers` (Chrome, Brave). The old list stays as a
+  fast path. A read-only check on this Mac:
+  - True: Spotify, Brave, Chrome, VS Code, Claude.
+  - False: Safari, Notes, WhatsApp.
+  - Effect: Electron apps in front also get accessibility turned on, which may
+    cost them some CPU. All of this stays under the existing Tarayıcı metin
+    alanları switch.
+- The free keyboard: the rail's Klavye button and the keyboard gesture call
+  `reveal(any_app=True)`. When no writable text field is focused, the keyboard
+  opens at the pointer and types into the frontmost app (`target = (pid,
+  None)`).
+  - It shows the hint "Metin alanı görülmedi. Tuşlar öndeki uygulamaya gider."
+  - It follows the frontmost app.
+  - When a text field becomes focused, it switches to the normal keyboard.
+  - It never opens over or stays on a detected password field.
+  - It does not read the field: suggestions come from the typed letters only,
+    and no words are learned, because an unseen field might be a password.
+  - The automatic open after a click stays limited to text fields.
+- Normal keyboard (`sync()`):
+  - Focus on another text field now moves the keyboard to that field instead
+    of closing it.
+  - An empty focus (`no_focus`) keeps the keyboard open while the same app is
+    in front. This may be the noon "closed before I reached it", which is
+    unconfirmed.
+  - Focus on a non-text element still closes it, as before.
+- Risk: with no field focused, the free keyboard's keys can act as app
+  shortcuts. In Spotify the space bar plays or pauses; on YouTube, `k` and `f`
+  control the video.
+
+**Tests:**
+- The old test asking each process exactly once was replaced by a test of the
+  repeated request.
+- New tests cover renderer-helper detection, the free keyboard (opens, stays,
+  follows the app, switches to a field, password), momentary empty focus, and
+  free-mode suggestions with no learning.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1109
+  passed, 16 failed. The failures are the same SVR tests, which need
+  scikit-learn.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Not verified:** no live run. The Chromium auto-disable explanation is a
+hypothesis from the log pattern and the Chromium source. Fatih's live check
+(YouTube search keyboard opens and stays; Spotify search typed through the
+rail keyboard; the hover fixes still work) is pending.

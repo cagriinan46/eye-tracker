@@ -358,30 +358,162 @@ def test_scroll_stop_legacy_setting_and_desktop_routing(tmp_path) -> None:
     assert clicks == [("left", 1)]
 
 
-def test_chromium_browsers_are_asked_once_per_process(monkeypatch) -> None:
+def test_chromium_apps_are_asked_again_to_keep_web_accessibility(monkeypatch) -> None:
+    """Issue #176: Chromium auto-disables accessibility, so the request repeats."""
     keyboard_module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
     calls = []
     monkeypatch.setattr(
         keyboard_module.AX, "AXUIElementCreateApplication", lambda pid: ("app", pid)
     )
+    monkeypatch.setattr(keyboard_module.AX, "AXUIElementSetMessagingTimeout", lambda *a: 0)
     monkeypatch.setattr(
         keyboard_module.AX,
         "AXUIElementSetAttributeValue",
         lambda element, name, value: calls.append((element, name, value)) or -25208,
     )
+    monkeypatch.setattr(
+        keyboard_module, "attribute", lambda element, name: calls.append((element, name))
+    )
 
     def app(bundle, pid):
-        return SimpleNamespace(bundleIdentifier=lambda: bundle, processIdentifier=lambda: pid)
+        return SimpleNamespace(
+            bundleIdentifier=lambda: bundle, processIdentifier=lambda: pid, bundleURL=lambda: None
+        )
 
-    web = keyboard_module.WebAccessibility()
+    clock = [0.0]
+    web = keyboard_module.WebAccessibility(period=1.0, clock=lambda: clock[0])
     assert keyboard_module.needs_web_accessibility("com.brave.Browser")
     assert not keyboard_module.needs_web_accessibility("com.apple.Safari")
     assert web.update(app("com.brave.Browser", 41))
+    assert calls == [
+        (("app", 41), "AXManualAccessibility", True),
+        (("app", 41), "AXEnhancedUserInterface", True),
+        (("app", 41), "AXFocusedUIElement"),
+    ]
+    clock[0] = 0.5
     assert not web.update(app("com.brave.Browser", 41))
+    clock[0] = 1.2
+    assert web.update(app("com.brave.Browser", 41)) and len(calls) == 6
     assert not web.update(app("com.apple.Terminal", 7)) and not web.update(None)
-    assert calls == [(("app", 41), "AXEnhancedUserInterface", True)]
     web.disable_all()
-    assert calls[-1] == (("app", 41), "AXEnhancedUserInterface", False) and not web.enabled
+    assert calls[-2:] == [
+        (("app", 41), "AXManualAccessibility", False),
+        (("app", 41), "AXEnhancedUserInterface", False),
+    ]
+    assert not web.enabled and not web.last
+
+
+def test_chromium_based_apps_are_found_from_their_renderer_helper(monkeypatch, tmp_path) -> None:
+    keyboard_module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
+    monkeypatch.setattr(keyboard_module, "_chromium_bundles", {})
+
+    def bundle(name, helper=None):
+        root = tmp_path / f"{name}.app"
+        (root / "Contents" / "Frameworks").mkdir(parents=True)
+        if helper:
+            (root / "Contents" / "Frameworks" / helper).mkdir(parents=True)
+        return SimpleNamespace(
+            bundleIdentifier=lambda: f"test.{name}",
+            bundleURL=lambda: SimpleNamespace(path=lambda: str(root)),
+        )
+
+    spotify = bundle("Spotify", "Spotify Helper (Renderer).app")
+    browser = bundle(
+        "Browser", "Browser Framework.framework/Versions/1.0/Helpers/Browser Helper (Renderer).app"
+    )
+    native = bundle("Notes")
+    assert keyboard_module.chromium_based(spotify)
+    assert keyboard_module.chromium_based(browser)
+    assert not keyboard_module.chromium_based(native)
+    no_url = SimpleNamespace(bundleIdentifier=lambda: "x", bundleURL=lambda: None)
+    assert not keyboard_module.chromium_based(no_url)
+
+
+def _focus_keyboard(module, focus, reason="no_focus", front=50):
+    keyboard = module.FocusKeyboard.__new__(module.FocusKeyboard)
+    keyboard.prefix, keyboard.panel, keyboard.target = "", None, None
+    keyboard.stopped = keyboard.shift = keyboard.symbols = False
+
+    def focused():
+        keyboard.reason = focus[1] if focus[0] is None else "ok AXTextField"
+        return focus[0]
+
+    keyboard.focused = focused
+    keyboard.frontmost_pid = lambda: front[0] if isinstance(front, list) else front
+    keyboard.build = lambda **kwargs: None
+    focus[1] = reason
+    return keyboard
+
+
+def test_rail_keyboard_opens_free_without_a_text_field(monkeypatch) -> None:
+    module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
+    monkeypatch.setattr(
+        module, "UI", SimpleNamespace(NSEvent=SimpleNamespace(mouseLocation=lambda: (0, 0)))
+    )
+    focus = [None, "role=AXGroup"]
+    keyboard = _focus_keyboard(module, focus, "role=AXGroup")
+    assert not keyboard.reveal()  # a click elsewhere never opens it
+    assert keyboard.reveal(any_app=True)
+    assert keyboard.free and keyboard.target == (50, None)
+    assert keyboard.sync() and keyboard.target == (50, None)  # stays open
+    front = [61]
+    keyboard.frontmost_pid = lambda: front[0]
+    assert keyboard.sync() and keyboard.target == (61, None)  # follows the app in front
+    field = (61, object())
+    focus[0] = field
+    assert keyboard.sync() and keyboard.target == field and not keyboard.free
+    focus[0], focus[1] = None, "secure"
+    keyboard.target, keyboard.free = (61, None), True
+    keyboard.stow = lambda: setattr(keyboard, "target", None)
+    assert not keyboard.sync() and keyboard.target is None
+    keyboard.reason = "secure"
+    assert not keyboard.reveal(any_app=True)  # never over a password field
+
+
+def test_focused_keyboard_survives_a_momentary_empty_focus() -> None:
+    module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
+    field = (50, object())
+    focus = [field, ""]
+    keyboard = _focus_keyboard(module, focus, front=50)
+    keyboard.target = field
+    keyboard.stow = lambda: setattr(keyboard, "target", None)
+    focus[0], focus[1] = None, "no_focus"
+    assert keyboard.sync() and keyboard.target == field
+    keyboard.frontmost_pid = lambda: 77  # another app came to the front
+    assert not keyboard.sync() and keyboard.target is None
+    keyboard.target = field
+    keyboard.frontmost_pid = lambda: 50
+    focus[1] = "role=AXButton"  # focus moved to a button: put away, as before
+    assert not keyboard.sync() and keyboard.target is None
+
+
+def test_free_keyboard_suggests_from_typed_letters_and_learns_nothing(monkeypatch) -> None:
+    module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
+    from experiments.desktop_demo.keyboard import Suggester
+
+    focus = [None, "role=AXGroup"]
+    keyboard = _focus_keyboard(module, focus, "role=AXGroup")
+    keyboard.target, keyboard.free = (50, None), True
+    keyboard.suggestions_enabled = lambda: True
+    keyboard.caret_word = lambda: pytest.fail("a free keyboard has no field to read")
+    keyboard.prefix_at_caret = lambda: pytest.fail("a free keyboard has no field to read")
+    keyboard.suggester = Suggester([("merhaba", 2)])
+    keyboard.suggester.remember = lambda word: pytest.fail("free typing must not be learned")
+    posted = []
+    monkeypatch.setattr(module.Quartz, "CGEventCreateKeyboardEvent", lambda s, c, d: [d])
+    monkeypatch.setattr(module.Quartz, "CGEventSetFlags", lambda event, flags: None)
+    monkeypatch.setattr(
+        module.Quartz, "CGEventKeyboardSetUnicodeString", lambda e, n, text: e.append(text)
+    )
+    monkeypatch.setattr(module.Quartz, "CGEventPostToPid", lambda pid, e: posted.append((pid, e)))
+    for key in ("m", "e"):
+        keyboard.press(key)
+    assert keyboard.prefix == "me" and posted[0] == (50, [True, "m"])
+    assert keyboard.suggestion_content() == ("me", ["merhaba"])
+    keyboard.current_word, keyboard.options = "me", ["merhaba"]
+    keyboard.press("sug0")
+    keyboard.press("space")
+    assert posted[-2][1][-1] == " " and keyboard.prefix == ""
 
 
 @pytest.fixture

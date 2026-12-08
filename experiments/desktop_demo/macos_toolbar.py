@@ -927,10 +927,8 @@ class Toolbar:
             self.hide()
         elif key == "keyboard":
             self.cancel_mode()
-            if self.keyboard.reveal():
+            if self.open_keyboard():
                 self.hide()
-            else:
-                self.show_hint("Önce yazılabilir bir metin alanına tıkla.")
         elif key == "dictation":
             self.cancel_mode()
             self.dictate()
@@ -1022,8 +1020,27 @@ class Toolbar:
     def toggle_keyboard(self):
         if self.keyboard.target is not None:
             self.keyboard.stow()
-        elif not self.keyboard.reveal():
-            self.show_hint("Önce yazılabilir bir metin alanına tıkla.")
+        else:
+            self.open_keyboard()
+
+    def open_keyboard(self):
+        """The rail and the keyboard gesture open it even without a seen text field.
+
+        Issue #176: some apps (Spotify) expose no text field, so the keyboard then
+        types into the frontmost app.
+        """
+        if self.keyboard.reveal(any_app=True):
+            if getattr(self.keyboard, "free", False):
+                self.show_hint("Metin alanı görülmedi.\nTuşlar öndeki uygulamaya gider.")
+            return True
+        reason = getattr(self.keyboard, "reason", "")
+        if reason == "secure":
+            self.show_hint("Şifre alanında klavye açılmaz.")
+        elif reason == "untrusted":
+            self.show_hint("Erişilebilirlik izni gerekli.")
+        else:
+            self.show_hint("Önce yazmak istediğin uygulamaya tıkla.")
+        return False
 
     def stop_head_scroll(self):
         """The stop gesture ends head scrolling (Issue #160)."""

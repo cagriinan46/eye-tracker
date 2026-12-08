@@ -1,6 +1,9 @@
 """Click keyboard for the focused macOS accessibility text control."""
 
+import math
 import os
+import time
+from pathlib import Path
 
 import AppKit as UI
 import ApplicationServices as AX
@@ -27,14 +30,16 @@ def panel_rect(element, fallback, size="small", placement="auto"):
     # AX uses a top-left origin on the primary display; Cocoa uses bottom-left.
     screens = UI.NSScreen.screens()
     top = UI.NSMaxY(screens[0].frame())
-    position = ax_geometry(attribute(element, "AXPosition"), AX.kAXValueCGPointType)
-    field_size = ax_geometry(attribute(element, "AXSize"), AX.kAXValueCGSizeType)
+    # A free keyboard (Issue #176) has no field and opens at the pointer.
+    read = (lambda name: attribute(element, name)) if element is not None else (lambda name: None)
+    position = ax_geometry(read("AXPosition"), AX.kAXValueCGPointType)
+    field_size = ax_geometry(read("AXSize"), AX.kAXValueCGSizeType)
     field = caret = None
     if position is not None and field_size is not None:
         field = UI.NSMakeRect(
             position.x, top - position.y - field_size.height, field_size.width, field_size.height
         )
-    selected = attribute(element, "AXSelectedTextRange")
+    selected = read("AXSelectedTextRange")
     if selected is not None:
         err, value = AX.AXUIElementCopyParameterizedAttributeValue(
             element, "AXBoundsForRange", selected, None
@@ -95,36 +100,77 @@ CHROMIUM_BROWSERS = frozenset(
 )
 
 
+# Chromium browsers, Electron apps (VS Code, Claude) and CEF apps (Spotify) all
+# ship a renderer helper; Safari and native apps do not (Issue #176).
+RENDERER_HELPERS = (
+    "* Helper (Renderer).app",
+    "*.framework/Versions/*/Helpers/* Helper (Renderer).app",
+)
+WEB_ACCESSIBILITY_ATTRIBUTES = ("AXManualAccessibility", "AXEnhancedUserInterface")
+_chromium_bundles = {}
+
+
 def needs_web_accessibility(bundle_id):
     return str(bundle_id) in CHROMIUM_BROWSERS
 
 
-class WebAccessibility:
-    """Ask each frontmost Chromium browser process once to expose its web content."""
+def chromium_based(app):
+    """Whether an app draws its interface with Chromium, found from its bundle."""
+    if needs_web_accessibility(app.bundleIdentifier()):
+        return True
+    url = app.bundleURL()
+    path = str(url.path()) if url is not None else ""
+    if not path:
+        return False
+    if path not in _chromium_bundles:
+        frameworks = Path(path) / "Contents" / "Frameworks"
+        _chromium_bundles[path] = any(
+            next(frameworks.glob(pattern), None) is not None for pattern in RENDERER_HELPERS
+        )
+    return _chromium_bundles[path]
 
-    def __init__(self):
+
+class WebAccessibility:
+    """Keep the frontmost Chromium-based app exposing its web content.
+
+    Chromium turns accessibility off by itself after at least three user input
+    events in 30 s with no accessibility request. Since Issue #176 the head
+    cursor posts mouse-moved events, so a one-time request was soon undone and
+    web text fields (YouTube search) were no longer seen. The request is now
+    repeated, with a read that counts as accessibility use.
+    """
+
+    def __init__(self, period=1.0, clock=time.monotonic):
+        self.period, self.clock = period, clock
         self.enabled = set()
+        self.last = {}
 
     def update(self, app):
-        if app is None or not needs_web_accessibility(app.bundleIdentifier()):
+        if app is None or not chromium_based(app):
             return False
         pid = app.processIdentifier()
-        if pid in self.enabled:
+        now = self.clock()
+        if now - self.last.get(pid, -math.inf) < self.period:
             return False
+        self.last[pid] = now
         self.enabled.add(pid)
-        # Chromium applies the setting even though the call reports -25208.
-        AX.AXUIElementSetAttributeValue(
-            AX.AXUIElementCreateApplication(pid), "AXEnhancedUserInterface", True
-        )
+        element = AX.AXUIElementCreateApplication(pid)
+        AX.AXUIElementSetMessagingTimeout(element, 0.1)
+        # Chromium applies the settings even though the calls report -25208.
+        for name in WEB_ACCESSIBILITY_ATTRIBUTES:
+            AX.AXUIElementSetAttributeValue(element, name, True)
+        attribute(element, "AXFocusedUIElement")
         return True
 
     def disable_all(self):
         """Hand web accessibility back (Settings switch off, or desktop control ends)."""
         for pid in self.enabled:
-            AX.AXUIElementSetAttributeValue(
-                AX.AXUIElementCreateApplication(pid), "AXEnhancedUserInterface", False
-            )
+            element = AX.AXUIElementCreateApplication(pid)
+            AX.AXUIElementSetMessagingTimeout(element, 0.1)
+            for name in WEB_ACCESSIBILITY_ATTRIBUTES:
+                AX.AXUIElementSetAttributeValue(element, name, False)
         self.enabled.clear()
+        self.last.clear()
 
 
 class KeyboardPanel(UI.NSPanel):
@@ -139,6 +185,10 @@ class KeyboardPanel(UI.NSPanel):
 
 
 class FocusKeyboard:
+    # Issue #176: opened from the rail without a readable text field, the keyboard
+    # types into the frontmost app ("free"); it then has no field to read.
+    free = False
+
     def __init__(
         self,
         suggester,
@@ -187,6 +237,41 @@ class FocusKeyboard:
             return None
         self.reason = f"ok {role}"
         return pid, element
+
+    @staticmethod
+    def frontmost_pid():
+        app = UI.NSWorkspace.sharedWorkspace().frontmostApplication()
+        if app is None or app.processIdentifier() == os.getpid():
+            return None
+        return app.processIdentifier()
+
+    def sync(self):
+        """Follow the focus; return False once the keyboard has been put away.
+
+        Another text field takes over the keyboard. A momentary empty focus (a web
+        page rebuilding its accessibility) keeps it, as long as the same app is in
+        front. A free keyboard follows the frontmost app. Password fields close it.
+        """
+        current = self.focused()
+        if current is not None:
+            if current != self.target:
+                self.target, self.free, self.prefix = current, False, ""
+            return True
+        if self.reason == "secure":
+            self.stow()
+            return False
+        front = self.frontmost_pid()
+        if self.free:
+            if front is not None and front != self.target[0]:
+                self.target, self.prefix = (front, None), ""
+            return True
+        if self.reason == "no_focus" and front == self.target[0]:
+            return True
+        self.stow()
+        return False
+
+    def prefix_valid(self):
+        return self.free or self.prefix_at_caret()
 
     def prefix_at_caret(self):
         """Check only the panel's typed prefix and the character before it."""
@@ -245,7 +330,7 @@ class FocusKeyboard:
     def suggestion_content(self):
         if not self.suggestions_enabled():
             return "", []
-        context = self.caret_word()
+        context = (self.prefix, True) if self.free else self.caret_word()
         if context is None:
             if not self.prefix_at_caret():
                 return "", []
@@ -258,11 +343,17 @@ class FocusKeyboard:
             options = [turkish_upper(word[0]) + word[1:] for word in options]
         return word, options
 
-    def reveal(self):
-        target = self.focused()
+    def reveal(self, any_app=False):
+        """Open for the focused text field; ``any_app`` also opens without one."""
+        target, free = self.focused(), False
         if target is None:
-            return False
-        self.target = target
+            if not any_app or self.reason in ("secure", "untrusted"):
+                return False
+            pid = self.frontmost_pid()
+            if pid is None:
+                return False
+            target, free = (pid, None), True
+        self.target, self.free = target, free
         self.prefix = ""
         self.shift = self.symbols = False
         self.fallback = UI.NSEvent.mouseLocation()
@@ -271,6 +362,7 @@ class FocusKeyboard:
 
     def stow(self):
         self.target = None
+        self.free = False
         self.prefix = ""
         if self.panel is not None:
             self.panel.orderOut_(None)
@@ -278,8 +370,7 @@ class FocusKeyboard:
     def refresh(self):
         if not self.target:
             return
-        if self.focused() != self.target:
-            self.stow()
+        if not self.sync():
             return
         reposition = self.size() != self.panel_size or self.position() != self.panel_position
         if not self.suggestions_enabled():
@@ -458,12 +549,7 @@ class FocusKeyboard:
             )
 
     def press(self, key):
-        if (
-            key == "current-word"
-            or self.stopped
-            or not self.target
-            or self.focused() != self.target
-        ):
+        if key == "current-word" or self.stopped or not self.target or not self.sync():
             return
         if key == "hide":
             self.stow()
@@ -490,12 +576,13 @@ class FocusKeyboard:
                 return
             word = self.options[slot]
             char = word[len(self.current_word) :] + " "
-            if self.current_word == self.prefix:
+            # A free keyboard cannot see password fields, so it learns no words.
+            if self.current_word == self.prefix and not self.free:
                 self.suggester.remember(word)
             self.prefix = ""
         elif key in ("backspace", "delete_word"):
             char = ""
-            if key == "delete_word" or not self.suggestions_enabled() or not self.prefix_at_caret():
+            if key == "delete_word" or not self.suggestions_enabled() or not self.prefix_valid():
                 self.prefix = ""
             else:
                 self.prefix = self.prefix[:-1]
@@ -505,12 +592,13 @@ class FocusKeyboard:
         else:
             char = {"space": " ", "period": "."}.get(key, key)
             char = turkish_upper(char) if self.shift else char
-            if not self.suggestions_enabled() or not self.prefix_at_caret():
+            if not self.suggestions_enabled() or not self.prefix_valid():
                 self.prefix = ""
             elif is_word_character(char):
                 self.prefix += char
             else:
-                self.suggester.remember(self.prefix)
+                if not self.free:
+                    self.suggester.remember(self.prefix)
                 self.prefix = ""
         pid, _ = self.target
         # Backspace 51, Return 36; Option+Backspace deletes the previous word on macOS.

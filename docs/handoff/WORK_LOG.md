@@ -2469,3 +2469,5 @@ is unchanged).
 the Spaces bar react to posted events can only be checked on the Mac. Fatih's
 live check of YouTube controls, the Dock, the F3 Spaces bar, and unchanged
 clicks and scroll is the remaining acceptance step.
+
+**Publication:** commit 1ccec2a on `fix/desktop-cursor-mouse-moved`, [PR #177](https://github.com/cagriinan46/eye-tracker/pull/177) open, pending human review and Fatih's live check.

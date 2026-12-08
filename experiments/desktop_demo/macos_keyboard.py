@@ -139,10 +139,14 @@ class WebAccessibility:
 
     Issue #176: after the cursor began posting mouse-moved events, YouTube's
     search box in Brave and Chrome read as no focus, while Spotify (CEF) and a
-    Brave started with ``--force-renderer-accessibility`` worked. Current
-    Chromium enables accessibility in stages, adding the web page only when
-    the page itself is queried. The request is repeated about every second, and
-    ``wake`` asks the page what lies under a click point.
+    Brave started with ``--force-renderer-accessibility`` worked.
+
+    Chrome (``chrome_browser_application_mac.mm``) acts on
+    ``AXEnhancedUserInterface`` only after two seconds without another request;
+    each request restarts that wait. So it is asked once per process, never
+    repeatedly. Reading the app's ``AXRole`` also turns on basic web
+    accessibility in Chromium; that read is repeated about every second, and
+    ``wake`` also asks the page what lies under a click point.
     """
 
     def __init__(self, period=1.0, clock=time.monotonic):
@@ -158,12 +162,16 @@ class WebAccessibility:
         if not force and now - self.last.get(pid, -math.inf) < self.period:
             return False
         self.last[pid] = now
-        self.enabled.add(pid)
         element = AX.AXUIElementCreateApplication(pid)
         AX.AXUIElementSetMessagingTimeout(element, 0.1)
-        # Chromium applies the settings even though the calls report -25208.
-        for name in WEB_ACCESSIBILITY_ATTRIBUTES:
-            AX.AXUIElementSetAttributeValue(element, name, True)
+        if pid not in self.enabled:
+            self.enabled.add(pid)
+            # Once only: a repeated request restarts Chrome's two-second wait.
+            # Chromium applies the settings even though the calls report -25208.
+            for name in WEB_ACCESSIBILITY_ATTRIBUTES:
+                AX.AXUIElementSetAttributeValue(element, name, True)
+            logger.info("web accessibility requested for pid %s", pid)
+        attribute(element, "AXRole")
         attribute(element, "AXFocusedUIElement")
         if point is not None:
             error, hit = AX.AXUIElementCopyElementAtPosition(

@@ -358,8 +358,9 @@ def test_scroll_stop_legacy_setting_and_desktop_routing(tmp_path) -> None:
     assert clicks == [("left", 1)]
 
 
-def test_chromium_apps_are_asked_again_to_keep_web_accessibility(monkeypatch) -> None:
-    """Issue #176: Chromium auto-disables accessibility, so the request repeats."""
+def test_chromium_apps_are_asked_once_and_their_role_is_read_again(monkeypatch) -> None:
+    """Issue #176: Chrome acts on AXEnhancedUserInterface only after 2 s without
+    another request, so it is set once; reading the app's role is repeated."""
     keyboard_module = pytest.importorskip("experiments.desktop_demo.macos_keyboard")
     calls = []
     monkeypatch.setattr(
@@ -384,16 +385,20 @@ def test_chromium_apps_are_asked_again_to_keep_web_accessibility(monkeypatch) ->
     web = keyboard_module.WebAccessibility(period=1.0, clock=lambda: clock[0])
     assert keyboard_module.needs_web_accessibility("com.brave.Browser")
     assert not keyboard_module.needs_web_accessibility("com.apple.Safari")
-    assert web.update(app("com.brave.Browser", 41))
+    assert web.update(app("com.google.Chrome", 41))
     assert calls == [
         (("app", 41), "AXManualAccessibility", True),
         (("app", 41), "AXEnhancedUserInterface", True),
+        (("app", 41), "AXRole"),
         (("app", 41), "AXFocusedUIElement"),
     ]
     clock[0] = 0.5
-    assert not web.update(app("com.brave.Browser", 41))
-    clock[0] = 1.2
-    assert web.update(app("com.brave.Browser", 41)) and len(calls) == 6
+    assert not web.update(app("com.google.Chrome", 41))
+    for step in range(1, 6):
+        clock[0] = 1.2 * step
+        assert web.update(app("com.google.Chrome", 41))
+    assert [call for call in calls if len(call) == 3] == calls[:2]  # never set again
+    assert calls[-2:] == [(("app", 41), "AXRole"), (("app", 41), "AXFocusedUIElement")]
     assert not web.update(app("com.apple.Terminal", 7)) and not web.update(None)
     web.disable_all()
     assert calls[-2:] == [

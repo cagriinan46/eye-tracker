@@ -2766,3 +2766,55 @@ earlier). The cause of the difference is unknown.
 **Pending:** a live check in Chrome. The log should show
 `wake: hit AXScrollArea children [...]` and whether a retry opens the
 keyboard. Also check that the keyboard now closes when the page is clicked.
+
+## 2026-12-08 21:30 +03:00 — Issue #176: Chrome blocked by our own repeated request; now asked once
+
+**Live (Fatih, Chrome):** "chrome da denedim açılmadı".
+- The close rule worked: at 21:16:04 the log shows
+  `keyboard closed: click outside (no_focus)`.
+- Six page clicks each gave `no_focus`, and the wake reported
+  `hit AXScrollArea children []` (one hit was `AXButton`). All three retries
+  failed every time. Chrome exposed no page content at all.
+
+**Source (agent read of
+`github.com/chromium/chromium/blob/main/chrome/browser/chrome_browser_application_mac.mm`;
+googlesource returned 503):**
+- `accessibilitySetValue:forAttribute:` passes `AXEnhancedUserInterface` to
+  `enableScreenReaderCompleteModeAfterDelay:`. That method delays the change
+  "until there are no more state change requests within a two-second window"
+  (`kTwoSecondDelay = 2.0`), and every request cancels the pending one. When
+  the change happens, it enables `kAXModeComplete | kScreenReader`.
+- The only exception is VoiceOver already being on. There is no same-value
+  check.
+- `AXManualAccessibility` is not handled in that file.
+- When no mode is active, reading the app's `accessibilityRole` enables
+  `kAXModeBasic`, or only `kNativeAPIs` if the Sonoma refinements flag is on.
+  `kSonomaAccessibilityActivationRefinements` is `FEATURE_DISABLED_BY_DEFAULT`.
+
+**Cause in our code:** the per-second keep-alive added earlier in this PR set
+`AXEnhancedUserInterface` again every ~1 s. That restarted Chrome's 2 s wait
+before it could ever finish. Brave apparently got its page enabled by
+another route (its wake hits reached page elements); why Brave differs is not
+explained. The original 15:03 → 20:10 Brave regression, from before the
+keep-alive existed, is still unexplained.
+
+**Change:**
+- `AXManualAccessibility` and `AXEnhancedUserInterface` are set once per
+  process (logged as `web accessibility requested for pid …`), as the code did
+  before this PR.
+- About every second, the keep-alive only reads the app's `AXRole` (the
+  activation signal above) and `AXFocusedUIElement`.
+- `wake` (forced) sets nothing again. It reads the role and hit-tests the
+  page.
+
+**Tests:**
+- The keep-alive test now checks a single set followed by repeated role reads.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1114
+  passed, 16 failed. The failures are the same SVR tests.
+- `uvx ruff check .` passed, `uvx ruff format --check .` reported 419 files
+  formatted, and `git diff --check` was clean.
+
+**Pending:**
+- A live check in Chrome after a fresh start. Expected: about 2 s after Chrome
+  comes to the front, the page is exposed.
+- Brave must be re-checked, since its path changed too.

@@ -784,8 +784,11 @@ class Toolbar:
                 # A double click must carry click state 2 on its second press.
                 Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, clicks)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
-        # A click into a text field opens the keyboard (Issue #160).
-        self.reveal_after = time.monotonic() + REVEAL_KEYBOARD_AFTER_SECONDS
+        # A click into a text field opens the keyboard (Issue #160); a click outside
+        # an open keyboard may close it (Issue #176). Its own keys change neither.
+        covers = getattr(self.keyboard, "covers", None)
+        if covers is None or not covers(*point, self.height):
+            self.reveal_after = time.monotonic() + REVEAL_KEYBOARD_AFTER_SECONDS
 
     def scroll(self, direction, amount):
         if self.anchor is None or self.paused:
@@ -1067,7 +1070,9 @@ class Toolbar:
             self.show_hint("Kafa ortalandı." if self.recentre() else "Ortalanamadı.")
         if self.reveal_after is not None and now >= self.reveal_after:
             self.reveal_after = None
-            if not self.paused and self.keyboard.target is None:
+            if not self.paused and self.keyboard.target is not None:
+                self.keyboard.sync(clicked=True)
+            elif not self.paused:
                 started = time.perf_counter()
                 revealed = self.keyboard.reveal()
                 logger.info(

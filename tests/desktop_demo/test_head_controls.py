@@ -483,8 +483,34 @@ def test_focused_keyboard_survives_a_momentary_empty_focus() -> None:
     assert not keyboard.sync() and keyboard.target is None
     keyboard.target = field
     keyboard.frontmost_pid = lambda: 50
-    focus[1] = "role=AXButton"  # focus moved to a button: put away, as before
-    assert not keyboard.sync() and keyboard.target is None
+    # Passing over a suggestion list may report another focus: the keyboard stays.
+    focus[1] = "role=AXStaticText"
+    assert keyboard.sync() and keyboard.target == field
+    # A click outside the keyboard onto something that is not a field closes it.
+    assert not keyboard.sync(clicked=True) and keyboard.target is None
+    keyboard.target = field
+    focus[1] = "no_focus"  # an empty focus after a click is not a reason to close
+    assert keyboard.sync(clicked=True) and keyboard.target == field
+
+
+def test_clicks_on_the_keyboard_never_close_it_and_clicks_outside_check_it(monkeypatch):
+    module, t = _toolbar()
+    t.height, t.paused = 800, False
+    synced = []
+    t.keyboard = SimpleNamespace(
+        target=(123, object()),
+        key_at=lambda *args: None,
+        covers=lambda x, y, height: x < 100,
+        sync=lambda clicked=False: synced.append(clicked) or True,
+        reveal=lambda: pytest.fail("an open keyboard is not revealed again"),
+    )
+    monkeypatch.setattr(module.Quartz, "CGEventPost", lambda tap, event: None)
+    t.click("left", (50, 300))  # on the keyboard panel
+    assert t.reveal_after is None
+    t.click("left", (500, 300))  # outside it
+    assert t.reveal_after is not None
+    t.pending_actions(t.reveal_after + 0.01)
+    assert synced == [True] and t.reveal_after is None
 
 
 def test_free_keyboard_suggests_from_typed_letters_and_learns_nothing(monkeypatch) -> None:

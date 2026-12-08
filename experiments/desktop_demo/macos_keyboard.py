@@ -1,5 +1,6 @@
 """Click keyboard for the focused macOS accessibility text control."""
 
+import logging
 import math
 import os
 import time
@@ -11,6 +12,8 @@ import Quartz
 
 from .keyboard import LETTER_ROWS, SUGGESTION_SLOTS, SYMBOL_ROWS, is_word_character, turkish_upper
 from .macos_theme import palette_for
+
+logger = logging.getLogger(__name__)
 
 
 def attribute(element, name):
@@ -245,12 +248,14 @@ class FocusKeyboard:
             return None
         return app.processIdentifier()
 
-    def sync(self):
+    def sync(self, clicked=False):
         """Follow the focus; return False once the keyboard has been put away.
 
-        Another text field takes over the keyboard. A momentary empty focus (a web
-        page rebuilding its accessibility) keeps it, as long as the same app is in
-        front. A free keyboard follows the frontmost app. Password fields close it.
+        Another text field takes over the keyboard. A password field closes it.
+        A free keyboard follows the frontmost app. Otherwise, while the same app
+        stays in front, only a click outside the keyboard (``clicked``) onto
+        something that is not a text field closes it: passing over a web page's
+        suggestion list may move the reported focus (Issue #176, YouTube search).
         """
         current = self.focused()
         if current is not None:
@@ -258,17 +263,30 @@ class FocusKeyboard:
                 self.target, self.free, self.prefix = current, False, ""
             return True
         if self.reason == "secure":
-            self.stow()
-            return False
+            return self.close("secure")
         front = self.frontmost_pid()
         if self.free:
             if front is not None and front != self.target[0]:
                 self.target, self.prefix = (front, None), ""
             return True
-        if self.reason == "no_focus" and front == self.target[0]:
-            return True
+        if front != self.target[0]:
+            return self.close("another app in front")
+        if clicked and self.reason != "no_focus":
+            return self.close(f"click outside ({self.reason})")
+        return True
+
+    def close(self, why):
+        logger.info("keyboard closed: %s", why)
         self.stow()
         return False
+
+    def covers(self, x, y, height):
+        """Whether a screen point (top-left origin) is on the open keyboard."""
+        if self.target is None or not self.panel or not self.panel.isVisible():
+            return False
+        frame = self.panel.frame()
+        y = height - y
+        return frame.origin.x <= x < UI.NSMaxX(frame) and frame.origin.y <= y < UI.NSMaxY(frame)
 
     def prefix_valid(self):
         return self.free or self.prefix_at_caret()

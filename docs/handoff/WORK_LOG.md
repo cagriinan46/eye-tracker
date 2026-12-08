@@ -2570,3 +2570,55 @@ between clicks. Now it sees about 30 mouse-moved events per second.
 hypothesis from the log pattern and the Chromium source. Fatih's live check
 (YouTube search keyboard opens and stays; Spotify search typed through the
 rail keyboard; the hover fixes still work) is pending.
+
+## 2026-12-08 20:40 +03:00 — Issue #176: live results, and the keyboard closes only on a click outside
+
+**Live (Fatih, new branch code, Brave started normally, ~20:28):** the rail's
+free keyboard opened ("o iyi olmuş"). The YouTube search keyboard still did
+not open. In the log, five clicks on the search box at about (540–705,
+127–155) all gave `no_focus`, so the 1 s keep-alive was not enough.
+
+**Diagnostic test (no code change):** at my suggestion Fatih quit Brave and
+reopened it with `open -a "Brave Browser" --args --force-renderer-accessibility`.
+YouTube search then opened the keyboard twice (20:36:19 and 20:36:27,
+`AXComboBox`). This confirms that the missing piece was web accessibility
+being off. The keep-alive alone does not hold it on. Fatih then reported that
+the keyboard opened but closed again before he reached it with the cursor.
+
+**Likely cause of the closing, not proven:** an open keyboard closed as soon
+as the reported focus was not a text field (`role=...`). YouTube shows a
+suggestion list under the search box. With real mouse-moved events, passing
+over it highlights entries, and Chromium may report the highlighted entry as
+the focus.
+
+**Change (within the approved keyboard task):**
+- `FocusKeyboard.sync(clicked=False)` now closes the keyboard only in these
+  cases:
+  - focus on a password field;
+  - another app in front;
+  - after a click outside the keyboard (`clicked=True`) onto something that is
+    not a text field. An empty focus never closes it.
+- A focus change without a click keeps the keyboard. Typing then goes to the
+  same app, as before.
+- `Toolbar.click` does not schedule the after-click check for clicks on the
+  keyboard panel (`FocusKeyboard.covers`). After a click elsewhere,
+  `pending_actions` calls `sync(clicked=True)` on an open keyboard.
+- Every close is logged as `keyboard closed: <reason>`, so the next run shows
+  why.
+
+**Tests:**
+- Updated the momentary-focus test and added a toolbar test: a click on the
+  keyboard does not close it, and a click outside triggers the check.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1110
+  passed, 16 failed. The failures are the same SVR tests, which need
+  scikit-learn.
+- `uvx ruff check .` passed. `uvx ruff format --check .` first reported one
+  file to reformat (`macos_keyboard.py`); after `uvx ruff format .` it passes.
+- `git diff --check` was clean.
+
+**Still open:** keeping web accessibility on without the Brave start flag. The
+keep-alive stays in the code, because it is harmless and may help Electron
+apps, but it did not suffice for Brave. A Brave start with
+`--force-renderer-accessibility` (for example a launcher) is the working
+option. Setting that up on Fatih's Mac is his decision. No live run of the
+close rule yet.

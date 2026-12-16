@@ -2902,3 +2902,5 @@ desktop control, lower than this benchmark; the reason was not investigated.
   1080p stream instead of being captured natively.
 - UniGaze needs exactly one face in the picture; with a second person the head keeps
   control.
+
+**Published:** PR #180 (open, pending human review).

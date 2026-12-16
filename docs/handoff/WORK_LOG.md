@@ -3027,3 +3027,34 @@ of 24 face positions and sizes.
   portrait, so they say nothing about gaze.
 
 **Pending:** Fatih's live check, then Fatih's review and merge.
+
+## 2026-12-16 — Issue #179: fourth live run; gaze held, an open menu froze the cursor
+
+**Live (Fatih, branch at bb1ff50, 20:47–20:48):** "kontrol gitti bir ara".
+
+**Log of that run (about 25 s of control, then the freeze):**
+- Gaze: every processed frame valid in all five 5 s windows, 11.8–15.0 fps, head 30 fps.
+  No recentring was logged, so "Kafa ortala" was not tried. The run is too short to
+  close the lost-gaze fix.
+- Turned-head error at left-out calibration points: 0.113 of the window with the new
+  mapping (head angles used), 0.189 with the first version's angles. 12 of 13 nose-round
+  points had gaze data. One click: gaze error 48 px.
+- 20:48:12.441 wink click at (29, 20), the place of the Apple menu. The main loop then
+  stopped within about 40 ms and ran again 30.8 s later.
+
+**Cause:** the loop was scheduled with `AppHelper.callLater`, which fires only in the
+default run-loop mode. While a menu of our own app is open, macOS runs the loop in
+menu-tracking mode, so cursor, gestures and Escape handling stop. Reproduced without UI:
+0 calls per second in that mode. That the menu belonged to our app in the live run is
+inferred from the position and timing. This is not part of eye control: the line is
+the same on main and affects every desktop-control mode.
+
+**Change (46af94e):** `call_later` in `macos_desktop.py` uses a timer in the common modes:
+48 calls per second in menu-tracking mode, 50 in the default mode. New test for it.
+
+**Checks:** `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1163
+passed, 16 failed (the same SVR tests). Ruff check, format check and `git diff --check`
+passed. Not tried with a real open menu.
+
+**Pending:** Fatih's live check (Apple menu, "Kafa ortala", moving in the seat), then
+Fatih's review and merge.

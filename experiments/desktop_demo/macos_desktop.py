@@ -9,6 +9,7 @@ from math import isfinite
 
 import AppKit as UI
 import ApplicationServices as AX
+import Foundation
 import objc
 import Quartz
 from PyObjCTools import AppHelper
@@ -98,6 +99,21 @@ def move_cursor(point, previous=None):
             event, Quartz.kCGMouseEventDeltaY, round(point[1] - previous[1])
         )
     Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+
+def call_later(delay, func):
+    """Run ``func`` on the main thread after ``delay`` s, also while a menu is open.
+
+    ``AppHelper.callLater`` waits for the default run-loop mode. An open menu of this
+    app (such as the Apple menu) keeps the loop in another mode, which froze the
+    cursor and the gestures for 30.8 s (Issue #179, fourth live run).
+    """
+
+    def fire(_timer):
+        func()
+
+    timer = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(delay, False, fire)
+    Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(timer, Foundation.NSRunLoopCommonModes)
 
 
 class DesktopStats:
@@ -629,7 +645,7 @@ class MacOSDesktop:
             logger.exception("Desktop controls stopped")
             self.api.desktop_failed(str(error))
             self.stop()
-        AppHelper.callLater(1 / 60 if self.toolbar else 0.1, self.tick)
+        call_later(1 / 60 if self.toolbar else 0.1, self.tick)
 
     def close(self, *args):
         self.closed = True

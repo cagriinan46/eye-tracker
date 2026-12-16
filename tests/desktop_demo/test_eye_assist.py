@@ -708,3 +708,24 @@ def test_the_desktop_returns_the_head_point_untouched_without_eye_control() -> N
     assert desktop.with_eyes(4.2, HEAD) == HEAD
     points["value"] = None  # switched off in Settings
     assert desktop.with_eyes(4.25, HEAD) is HEAD and desktop.eye_assist is None
+
+
+def test_the_desktop_loop_keeps_running_while_a_menu_is_open() -> None:
+    """Fourth live run: a click on the Apple menu froze the cursor for 30.8 s."""
+    desktop = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    ui, foundation = desktop.UI, desktop.Foundation
+    ui.NSApplication.sharedApplication()  # adds the menu-tracking mode to the common modes
+    calls = []
+
+    def tick():
+        calls.append(1)
+        if len(calls) < 5:
+            desktop.call_later(0.005, tick)
+
+    desktop.call_later(0.005, tick)
+    loop, end = foundation.NSRunLoop.mainRunLoop(), time.monotonic() + 2
+    while len(calls) < 5 and time.monotonic() < end:
+        until = foundation.NSDate.dateWithTimeIntervalSinceNow_(0.02)
+        if not loop.runMode_beforeDate_(ui.NSEventTrackingRunLoopMode, until):
+            time.sleep(0.002)
+    assert len(calls) == 5

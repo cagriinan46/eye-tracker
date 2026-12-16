@@ -90,7 +90,8 @@ nav { display: flex; flex-direction: column; gap: 6px; }
 .navitem .icon { width: 19px; height: 19px; }
 .navitem:hover { color: var(--text); background: var(--surface); }
 .navitem.on { background: var(--selected); color: var(--accent); }
-.main { min-width: 0; overflow-y: auto; }
+/* relative: keeps absolute children (.sr-only) inside, or the window gets a second scrollbar */
+.main { position: relative; min-width: 0; overflow-y: auto; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; max-width: 1160px; border-bottom: 1px solid var(--line); margin: 0 auto; padding-inline: clamp(24px, 4vw, 48px); color: var(--muted); font-size: 13px; }
 .badge { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; font-size: 12px; color: var(--muted); }
 .badge::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 50%; }

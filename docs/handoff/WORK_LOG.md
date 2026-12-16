@@ -2944,3 +2944,45 @@ replaces the issue's "when the head moves, the cursor glides back to the head".
 
 **Pending:** Fatih's live check. Small targets still need the head: the gaze point
 alone stays tens of pixels off.
+
+## 2026-12-16 — Issue #179: second live run; gaze mapping made robust to head movement
+
+**Live (Fatih, second version 9072ca2, 14:50–14:52):** "kafamız hareket ettiğinde
+kalibrasyon mecburen bozuluyor bunu engelleyemez miyiz".
+
+**Log of that run:**
+- Head 30 fps (median), gaze mostly 5–11 fps.
+- Gaze error at 9 gesture clicks: 143, 125, 326, 179, 107, 64, 238, 118, 125 px. Median
+  125, mean 158. The eye-round fit error was 0.059 of the window.
+- The click correction did **not** help in this run: corrected median 125, mean 157.
+  It is kept for now and will be judged on the next log.
+
+**Cause:** the mapping used gaze angles alone, fitted with a still head. Angles do not
+contain where the eyes are, so a moved head shifts the point. This is known from
+`experiments/comfortable_gaze/RESULTS.md`: after a deliberate sideways shift the mean
+error was 330 px with angles and 59 px with the gaze ray projected to the camera plane.
+With normal posture they were about equal (39.2 and 40.6 px). With a deliberate tilt
+the ray was worse (126 against 97 px).
+
+**Change (e5f57f1), eye control only; the UniGaze mode keeps its mapping:**
+- `gaze_geometry.py`: gaze ray at the camera plane plus head yaw and pitch.
+- `eye_mapping.py`: gaze recorded in the nose round (turned head) and in the eye round
+  (still head) is fitted together. Head angles are used only if they lower the error
+  at left-out points. They are not extrapolated.
+- The calibration logs the turned-head error at left-out points for the new and the
+  first mapping on the same data.
+
+**Found by running the real model:** the first implementation rejected every gaze
+sample, because UniGaze's gaze vector points away from the camera. The synthetic tests
+had assumed the opposite sign. Fixed, and the tests now use the real sign.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1150 passed,
+  16 failed (the same SVR tests). Ruff check, format check and `git diff --check`
+  passed.
+- Real eye process on the bundled portrait: valid features, 7.9 fps.
+- A synthetic test with a moved and turned head is included. It is not evidence of
+  real accuracy.
+
+**Pending:** Fatih's live check. The nose pointer itself is still the nose-tip position
+in the image, which also moves when the user shifts in the seat. That was not changed.

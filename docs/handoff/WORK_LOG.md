@@ -3058,3 +3058,28 @@ passed. Not tried with a real open menu.
 
 **Pending:** Fatih's live check (Apple menu, "Kafa ortala", moving in the seat), then
 Fatih's review and merge.
+
+## 2026-12-16 — Issue #179: fifth live run; Fatih accepts it as usable
+
+**Live (Fatih, 20:54–20:58, branch at c51ded0):** "tamam şuanda kullanılabilir ileride
+dahada geliştiririz".
+
+**Log of the two runs (about 85 s and 95 s of control):**
+- No main-loop gap. A click at (30, 18), the place of the Apple menu, no longer froze it.
+- Gaze: no lost-face outcome; 2056 processed frames valid, 30 with closed eyes. One
+  recentring, at 20:54:58; gaze went on and new looks moved the cursor after it.
+- Gaze error at clicks, median: 122 px at 12 clicks in the first run (including 772 and
+  643 px on eyebrow clicks near the Dock, so the user was probably looking elsewhere);
+  90 px at 9 clicks in the second run. With the click correction: 117 and 71 px.
+- Second calibration: turned-head error at left-out points 0.062 of the window, 0.121
+  with the first version's angles.
+
+**Open, for later tasks:**
+- Accuracy is still tens of pixels; small targets need the head. The camera intrinsics
+  are another camera's.
+- The first calibration had usable gaze at none of the nose-round points (5 dropped, 8
+  without data), so it fell back to the eye round alone. The cause is not known.
+- Gaze fell from about 14 to 5–9 fps during the second run. The cause is not known.
+- The click correction helped in this run but not in the second live run.
+
+**Pending:** Fatih's review and merge of PR #180.

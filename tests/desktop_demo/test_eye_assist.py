@@ -21,6 +21,7 @@ from experiments.desktop_demo.protocol import UNIGAZE_POINTS, Session
 from experiments.desktop_demo.runtime import DesktopAPI
 from experiments.unigaze import eye_stream
 from experiments.unigaze.desktop_worker import HeadEngine
+from experiments.unigaze.eye_extractor import FaceWindow, matching_face, window_camera
 from experiments.unigaze.gaze_geometry import gaze_features
 from experiments.unigaze.mapping import Ridge
 from experiments.unigaze.wire import receive, send
@@ -226,14 +227,19 @@ def test_a_click_while_looking_elsewhere_teaches_nothing() -> None:
 # --- the gaze process ---------------------------------------------------------------
 
 
-class Camera:
-    def __init__(self):
-        self.sequence = 0
+def face(centre, height, frame=(1080, 1920)):
+    """Normalized landmarks that fill a face-shaped box, the same way every time."""
+    spread = np.random.default_rng(1).uniform(-0.5, 0.5, (478, 2))
+    spread[:2] = [[-0.5, -0.5], [0.5, 0.5]]
+    points = np.array(centre) + spread * [0.8 * height, height]
+    return [SimpleNamespace(x=x / frame[1], y=y / frame[0]) for x, y in points]
 
-    def read_after(self, sequence, timeout=5):
-        time.sleep(0.002)
-        self.sequence += 1
-        return self.sequence, self.sequence * 10_000_000, np.zeros((480, 640, 3), np.uint8)
+
+FAKE_CV2 = SimpleNamespace(
+    resize=lambda frame, size, interpolation: np.zeros((size[1], size[0], 3), np.uint8),
+    INTER_AREA=None,
+)
+FRAME = np.zeros((1080, 1920, 3), np.uint8)
 
 
 class Process:
@@ -259,6 +265,7 @@ def fake_start(ready, reply=None):
                 while True:
                     request, payload = receive(theirs)
                     assert len(payload) == 640 * 480 * 3 and "stamp_ns" in request
+                    assert len(request["points"]) == 468
                     send(theirs, reply)
             except (EOFError, OSError):
                 theirs.close()
@@ -277,21 +284,25 @@ def wait_for(condition, seconds=3.0):
 
 
 def test_eye_stream_infers_only_while_needed_and_ends_its_process() -> None:
-    start, process = fake_start({"status": "ready"}, {"status": "ok", "features": [0.1, 0.2]})
-    camera = Camera()
-    eyes = eye_stream.EyeStream(camera, None, start=start)
+    reply = {"status": "ok", "features": [0.1, 0.2], "reason": "valid"}
+    start, process = fake_start({"status": "ready"}, reply)
+    eyes = eye_stream.EyeStream(FAKE_CV2, start=start)
     wait_for(lambda: eyes.status == "ready")
+    landmarks = face((960, 500), 400)
+    eyes.offer(5_000_000, FRAME, landmarks)
     time.sleep(0.05)
-    assert camera.sequence == 0  # loaded but idle
+    assert eyes.latest is None and eyes.drain() == []  # loaded but idle
     eyes.run(True)
-    wait_for(lambda: len(eyes.results) > 3)
-    stamp, features = eyes.drain()[0]
-    assert stamp == pytest.approx(0.01) and features == [0.1, 0.2]
+    eyes.offer(10_000_000, FRAME, landmarks)
+    wait_for(lambda: len(eyes.results) == 1)
+    eyes.offer(20_000_000, FRAME, None)  # the head pointer sees no face
+    wait_for(lambda: len(eyes.results) == 2)
+    assert eyes.drain() == [(0.01, [0.1, 0.2]), (0.02, None)]
+    assert eyes.drain_reasons() == {"valid": 1, "no_face": 1} and eyes.drain_reasons() == {}
     eyes.run(False)
+    eyes.offer(30_000_000, FRAME, landmarks)
     time.sleep(0.05)
-    seen = camera.sequence
-    time.sleep(0.05)
-    assert camera.sequence == seen and eyes.drain() == []
+    assert eyes.latest is None and eyes.drain() == []
     eyes.close(timeout=2)
     assert process.terminated and not eyes.thread.is_alive()
 
@@ -305,27 +316,62 @@ def test_eye_stream_infers_only_while_needed_and_ends_its_process() -> None:
 )
 def test_eye_stream_reports_a_failure_and_ends_its_process(ready, reply) -> None:
     start, process = fake_start(ready, reply)
-    eyes = eye_stream.EyeStream(Camera(), None, start=start)
+    eyes = eye_stream.EyeStream(FAKE_CV2, start=start)
     eyes.run(True)
+    eyes.offer(10_000_000, FRAME, face((960, 500), 400))
     wait_for(lambda: eyes.status == "error")
     eyes.thread.join(2)
     assert eyes.error == "weights missing" and process.terminated
 
 
-def test_gaze_frame_takes_the_centre_four_by_three_part() -> None:
-    seen = {}
+def box(points):
+    return np.array([[p.x * 1920, p.y * 1080] for p in points])
 
-    def resize(frame, size, interpolation):
-        seen.update(shape=frame.shape, size=size, left=int(frame[0, 0, 0]))
-        return frame
 
-    cv2 = SimpleNamespace(resize=resize, INTER_AREA=None)
-    frame = np.zeros((1080, 1920, 3), np.uint16)
-    frame[:, :, 0] = np.arange(1920)
-    eye_stream.gaze_frame(cv2, frame)
-    assert seen == {"shape": (1080, 1440, 3), "size": (640, 480), "left": 240}
-    native = np.zeros((480, 640, 3), np.uint8)
-    assert eye_stream.gaze_frame(None, native) is native
+@pytest.mark.parametrize("centre", [(960, 500), (300, 500), (1650, 500), (960, 200), (960, 900)])
+@pytest.mark.parametrize("height", [180, 350])
+def test_the_picture_follows_a_face_anywhere_in_the_frame(centre, height) -> None:
+    """Issue #179, third live run: a face off-centre or far away gave no gaze at all."""
+    landmarks = face(centre, height)
+    picture, details = eye_stream.face_picture(FAKE_CV2, FRAME, landmarks, FaceWindow())
+    left, top, w, h = details["window"]
+    assert picture.shape == (480, 640, 3) and w * 3 == h * 4
+    assert left >= 0 and top >= 0 and left + w <= 1920 and top + h <= 1080
+    points = np.array(details["points"])
+    assert (points >= 0).all() and (points < [640, 480]).all()
+    assert 150 < np.ptp(points[:, 1]) < 300  # large enough in the picture, at any distance
+
+
+def test_the_window_is_steady_for_small_movements() -> None:
+    window = FaceWindow()
+    first = window.update((1080, 1920), box(face((900, 500), 300)))
+    assert window.update((1080, 1920), box(face((930, 515), 310))) == first
+    assert window.update((1080, 1920), box(face((1300, 500), 300))) != first
+    assert window.update((1080, 1920), box(face((1300, 500), 120)))[3] < first[3]
+
+
+def test_the_camera_matrix_follows_the_window() -> None:
+    """The same 3D point must land on the same camera pixel through any window."""
+    matrix = np.array([[527.0, 0, 328], [0, 527, 237], [0, 0, 1]])
+    shape = (1080, 1920)
+    assert window_camera(matrix, shape, (240, 0, 1440, 1080)) == pytest.approx(matrix)
+    assert window_camera(matrix, (480, 640), (0, 0, 640, 480)) == pytest.approx(matrix)
+    point = np.array([40.0, -30.0, 600.0])
+
+    def frame_pixel(window):
+        x, y, z = window_camera(matrix, shape, window) @ point
+        left, top, w, h = window
+        return left + x / z * w / 640, top + y / z * h / 480
+
+    assert frame_pixel((1000, 300, 640, 480)) == pytest.approx(frame_pixel((240, 0, 1440, 1080)))
+
+
+def test_gaze_is_taken_from_the_head_pointers_face_only() -> None:
+    points = np.random.default_rng(2).uniform([200, 100], [400, 350], (468, 2))
+    mine = np.random.default_rng(3).uniform([205, 120], [395, 345], (68, 2))
+    other = mine + [230, 0]
+    assert matching_face([other, mine], points) is mine
+    assert matching_face([other], points) is None and matching_face(None, points) is None
 
 
 def test_head_engine_creates_the_gaze_process_only_when_switched_on(monkeypatch) -> None:
@@ -334,7 +380,7 @@ def test_head_engine_creates_the_gaze_process_only_when_switched_on(monkeypatch)
     class Eyes:
         status, error = "ready", None
 
-        def __init__(self, camera, cv2):
+        def __init__(self, cv2):
             created.append(self)
             self.active, self.closed = None, False
 
@@ -343,6 +389,9 @@ def test_head_engine_creates_the_gaze_process_only_when_switched_on(monkeypatch)
 
         def drain(self):
             return [(1.0, [0.1, 0.2])]
+
+        def drain_reasons(self):
+            return {"valid": 1}
 
         def close(self, timeout=0.0):
             self.closed = True
@@ -353,7 +402,12 @@ def test_head_engine_creates_the_gaze_process_only_when_switched_on(monkeypatch)
     for _ in range(3):
         engine.set_eye_mode("off")
     assert created == []
-    assert engine.eye_report() == {"eye_status": "off", "eye_error": None, "eye_results": []}
+    assert engine.eye_report() == {
+        "eye_status": "off",
+        "eye_error": None,
+        "eye_results": [],
+        "eye_reasons": {},
+    }
     engine.set_eye_mode("idle")
     engine.set_eye_mode("run")
     assert len(created) == 1 and created[0].active is True

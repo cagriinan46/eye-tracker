@@ -331,6 +331,9 @@ class HeadEngine(Engine):
         features, eyes, reason = self.pair.observe(frame, captured_ns)
         if self.shares_face_landmarker and self.pair.last_blendshapes is not None:
             self.blinks.push(*self.pair.last_blendshapes)
+        gaze = getattr(self, "eyes", None)
+        if gaze is not None:
+            gaze.offer(captured_ns, frame, self.pair.last_landmarks)
         ratios = eye_opening(eyes) if eyes is not None else None
         closure = self.eye_closure.update(ratios) if ratios is not None else None
         # EyeClosure reports None when only one eye looks closed, which also happens
@@ -370,14 +373,17 @@ class HeadEngine(Engine):
         if self.eyes is None:
             from .eye_stream import EyeStream
 
-            self.eyes = EyeStream(self.stream, self.cv2)
+            self.eyes = EyeStream(self.cv2)
         self.eyes.run(mode == "run")
 
     def eye_report(self):
         if self.eyes is None:
-            return dict(eye_status="off", eye_error=None, eye_results=[])
+            return dict(eye_status="off", eye_error=None, eye_results=[], eye_reasons={})
         return dict(
-            eye_status=self.eyes.status, eye_error=self.eyes.error, eye_results=self.eyes.drain()
+            eye_status=self.eyes.status,
+            eye_error=self.eyes.error,
+            eye_results=self.eyes.drain(),
+            eye_reasons=self.eyes.drain_reasons(),
         )
 
     def close(self):

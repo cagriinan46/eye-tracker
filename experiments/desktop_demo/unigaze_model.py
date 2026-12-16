@@ -36,6 +36,7 @@ class CameraModel:
         # Optional eye control of head mode (Issue #179): "off", "idle" or "run".
         self.eye_mode = "off"
         self.eye_status, self.eye_error, self.eye_results = "off", None, []
+        self.eye_reasons = {}
         self.filter_history_ms = None
         self.collect_timing = False  # Set by --perf-diagnostics (issue #145).
         self.last_timing = None
@@ -155,6 +156,7 @@ class CameraModel:
         self.eye_status = r.get("eye_status", "off")
         self.eye_error = r.get("eye_error")
         self.eye_results = r.get("eye_results") or []
+        self.eye_reasons = r.get("eye_reasons") or {}
         self.filter_history_ms = r["filter_history_ms"]
         return r["captured"], r["features"], r["point"], r["preview"]
 

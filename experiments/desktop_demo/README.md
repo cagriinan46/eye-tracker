@@ -684,6 +684,9 @@ Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head
 - **Calibration:** after the nose round, the same 13 points are shown again. Keep
   the head still and look with the eyes only. Esc skips this round and keeps the
   head calibration.
+- **Face position** (`eye_extractor.py`): the gaze model gets a picture that follows
+  the face found by the head pointer, with a matching camera matrix. Sitting off-centre
+  or farther away therefore does not stop the gaze while the head is tracked.
 - **Head movement** (`gaze_geometry.py`, `eye_mapping.py`): the mapping uses where the
   gaze ray meets the camera plane, not the gaze angles alone, so moving in the seat
   does not shift the point by itself. Gaze is also recorded in the nose round, where

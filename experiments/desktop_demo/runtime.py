@@ -7,7 +7,7 @@ import queue
 import sys
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 from uuid import uuid4
 
@@ -84,6 +84,7 @@ class DesktopAPI:
         self._eye_status, self._eye_error = "off", None
         self._eye_mapping = None
         self._eye_points = deque(maxlen=32)
+        self._eye_reasons = Counter()  # outcomes of gaze frames, for the diagnostics log
         self._nose_round_eyes = {}  # gaze features while the nose points at each dot
 
     def _keyboard_suggester(self):
@@ -191,12 +192,19 @@ class DesktopAPI:
         finally:
             self._lock.release()
 
+    def drain_eye_reasons(self):
+        with self._lock:
+            values, self._eye_reasons = dict(self._eye_reasons), Counter()
+        return values
+
     def _take_eyes(self, model, token):
         """Feed new gaze results to the eye round or to desktop control (lock held)."""
         s = self._session
         self._eye_status = getattr(model, "eye_status", "off")
         self._eye_error = getattr(model, "eye_error", None)
         results = getattr(model, "eye_results", None) or ()
+        if self._desktop_active:
+            self._eye_reasons.update(getattr(model, "eye_reasons", None) or {})
         if s.calibrating_eyes and self._eye_status != "ready":
             s.finish_eye_calibration(False)  # the head pointer stays usable
             return
@@ -633,6 +641,7 @@ class DesktopAPI:
                 if recentre and hasattr(model, "recentre") and model.recentre():
                     with self._lock:
                         self._recentre_count += 1
+                    logger.info("head recentred")
                 read_started = time.perf_counter()
                 captured, features, point, jpeg = model.read(preview=preview)
                 read_done = time.perf_counter()

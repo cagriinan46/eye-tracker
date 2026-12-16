@@ -161,13 +161,15 @@ class DesktopStats:
             if assist is not None:
                 looks, samples, offset_samples, gaze = assist.counts()
                 logger.info(
-                    "eye assist %.0fs gaze=%d (%.1f fps) looks=%d offset=%.0f%% corrections=%d",
+                    "eye assist %.0fs gaze=%d (%.1f fps) looks=%d offset=%.0f%% corrections=%d "
+                    "outcomes=%s",
                     now - self.since,
                     gaze,
                     gaze / max(1e-6, now - self.since),
                     looks,
                     100 * offset_samples / max(1, samples),
                     len(assist.corrections),
+                    getattr(desktop.api, "drain_eye_reasons", dict)(),
                 )
             self.reset(now)
 

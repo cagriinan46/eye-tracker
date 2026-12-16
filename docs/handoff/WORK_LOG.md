@@ -2843,3 +2843,62 @@ keep-alive existed, is still unexplained.
 - PR #178 awaits human review and merge. After the merge,
   `fix/desktop-cursor-mouse-moved` (only e96f431, carried here) can be
   deleted.
+
+## 2026-12-16 — merge record: PR #178
+
+PR #178 was merged on 2026-12-08 as 841cf15 (checked on GitHub). The #176 entries
+above recorded it as pending.
+
+## 2026-12-16 — Issue #179: optional eye control while the head is still
+
+**Request (Fatih):** the cursor should follow the head while the head moves and the
+eyes while the head is still, as a setting, because Fatih also likes the current
+behaviour. The plan proposed MPIIFaceGaze. Fatih chose **UniGaze** and required
+that no gaze model runs while the setting is off.
+
+**Change (fe289c6, branch `feature/179-eye-assist-head-mode`):**
+- `eye_assist` preference, default off, switch under Settings → İmleç (head mode).
+- `experiments/unigaze/eye_worker.py` and `eye_stream.py`: a separate UniGaze
+  process fed by a thread in the head worker with the newest frame (centre 4:3 part,
+  640×480). Modes: `off` (no process), `idle` (loaded), `run` (eye round and desktop
+  control only).
+- A second 13-point round for the eyes after the nose round. Esc or a model failure
+  skips it and keeps the head calibration.
+- `eye_assist.py` (pure logic) in the desktop loop: 0.4 s of rest hands over without
+  a jump, the cursor follows the change in gaze, and a head movement over 80 px
+  glides back in 0.35 s. Closures and expressions hold it. Head scrolling,
+  recentring, practice tasks and the in-app keyboard use the head only.
+- Diagnostics log: an extra `eye assist` line while the setting is in use.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1138 passed,
+  16 failed. The same 16 SVR tests failed before the change (1114 passed, 16
+  failed); `sklearn` is not installed in this environment.
+- `uvx ruff check .`, `uvx ruff format --check .` (423 files) and `git diff --check`
+  passed.
+- Real processes, **no camera**, scikit-image's bundled `astronaut.png` scaled into a
+  1920×1080 frame, `cv2.VideoCapture` replaced (Fatih's Mac, Apple M5). Head worker
+  read rate over 4–8 s:
+
+| Setting | Head | Gaze | Gaze processes |
+| --- | --- | --- | --- |
+| off | 26.5 fps | – | 0 |
+| idle | 27.0 fps | – | 2 |
+| run | 26.8 fps | 7.0 fps | 2 |
+| off again | – | – | 0 |
+
+- UniGaze load time: 57.3 s on the first start, 7.0–7.8 s on later starts.
+- Settings, home, eye-round and ready screens were viewed in headless Chrome with a
+  stubbed API.
+
+**Not verified:** no camera was opened and no participant data was read or recorded.
+Gaze accuracy, switching and the 20 % frame-rate limit in real desktop use are
+pending Fatih's live check. Fatih's logs of 2026-12-11 show about 10–11 fps in
+desktop control, lower than this benchmark; the reason was not investigated.
+
+**Known limits:**
+- The thresholds (0.4 s, 40 px, 80 px) are guesses to be judged live.
+- The intrinsics file is another camera's, and the 640×480 frame is cropped from the
+  1080p stream instead of being captured natively.
+- UniGaze needs exactly one face in the picture; with a second person the head keeps
+  control.

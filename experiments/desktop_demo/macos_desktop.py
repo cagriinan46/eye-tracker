@@ -21,6 +21,7 @@ from eye_tracker.platform_adapters.macos_outline import _screen_matches
 from eye_tracker.platform_adapters.macos_workspace import open_mission_control
 
 from .desktop_gaze_filter import DesktopGazeFilter
+from .eye_assist import HeadEyePointer
 from .eye_gestures import FACE_GESTURES, EyeGestures
 from .hold_key import R_KEY_CODE, HoldKey
 from .macos_keyboard import FocusKeyboard, WebAccessibility
@@ -156,6 +157,17 @@ class DesktopStats:
                 None if toolbar is None else toolbar.face_holding,
                 *levels,
             )
+            assist = getattr(desktop, "eye_assist", None)
+            if assist is not None:
+                switches, samples, eye_samples, gaze = assist.counts()
+                logger.info(
+                    "eye assist %.0fs gaze=%d (%.1f fps) eye_mode=%.0f%% switches=%d",
+                    now - self.since,
+                    gaze,
+                    gaze / max(1e-6, now - self.since),
+                    100 * eye_samples / max(1, samples),
+                    switches,
+                )
             self.reset(now)
 
 
@@ -174,6 +186,7 @@ class MacOSDesktop:
         self.stats = DesktopStats()
         self.magnet = RingMagnet()
         self.fixation = DesktopGazeFilter()
+        self.eye_assist = None  # exists only while the eyes may move the cursor (#179)
         self.aim = PointerSmoother(fast=0.065, slow=0.16)
         self.cursor = PointerSmoother(fast=0.055, slow=0.12)
 
@@ -293,6 +306,7 @@ class MacOSDesktop:
             self.ring.close()
         self.toolbar = self.ring = self.feed = None
         self.fixation.reset()
+        self.eye_assist = None
         self.aim.reset()
         self.cursor.reset()
         self.magnet.reset()
@@ -465,12 +479,38 @@ class MacOSDesktop:
             return  # the recentre hint explains the next step
         self.toolbar.show_hint(f"{label} → {ACTION_LABELS[action]}")
 
+    def with_eyes(self, stamp, head):
+        """Issue #179: let the eyes move the cursor while the head is still.
+
+        Without the setting (or an eye calibration) this returns ``head`` untouched.
+        """
+        drain = getattr(self.api, "drain_eye_points", None)
+        points = drain() if drain is not None else None
+        if points is None:
+            self.eye_assist = None
+            return head
+        if getattr(self, "eye_assist", None) is None:
+            self.eye_assist = HeadEyePointer(self.size)
+        x, y, width, height = self.viewport
+        toolbar = self.toolbar
+        return self.eye_assist.update(
+            stamp,
+            head,
+            [
+                (seen, None if point is None else (x + point[0] * width, y + point[1] * height))
+                for seen, point in points
+            ],
+            held=bool(self.gestures.pending or toolbar.face_holding),
+            head_only=toolbar.head_scroll is not None or toolbar.head_scroll_pending,
+        )
+
     def update(self, now, frame):
         stamp, normalized, closed, blink_samples, *rest = frame
         self.eye_gestures(rest[0] if rest else None)
         valid = 0 <= now - stamp <= 0.3 and closed is not None
         self.last_stamp, self.last_valid = stamp, valid
         raw = desktop_point(normalized, self.viewport, self.size) if valid and not closed else None
+        raw = self.with_eyes(stamp, raw)
         point = self.fixation.update(stamp, raw)
         aim = self.aim.update(now, point) if point is not None else None
         owned = self.toolbar.tick(stamp, now, point, closed is True, self.last_cursor)

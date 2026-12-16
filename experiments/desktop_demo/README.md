@@ -670,6 +670,35 @@ are unmeasured. Windows is not supported.
     closing both eyes for 1.0 s.
   - In gaze mode, the arrow panel is unchanged.
 
+### Eye control while the head is still (issue #179)
+
+Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head mode only,
+**off by default**.
+
+- **Off:** head mode as before. No UniGaze process is started or loaded, and there
+  is no extra calibration round.
+- **On:** the head worker starts UniGaze in its own process and hands it the newest
+  camera frame (centre 4:3 part, 640×480), so head frames never wait for it. The
+  model infers only during the eye round and desktop control. The first start can
+  take about a minute; calibration waits for it.
+- **Calibration:** after the nose round, the same 13 points are shown again. Keep
+  the head still and look with the eyes only. Esc skips this round and keeps the
+  head calibration.
+- **Desktop control** (`eye_assist.py`): the cursor is the head point while the head
+  moves. After 0.4 s of rest it continues from where it is and follows the *change*
+  in gaze, so the gaze model's constant error cancels. A head movement beyond
+  80 px glides it back to the head point in 0.35 s.
+- Closures and face gestures hold the cursor (at most 1.5 s, because looking down
+  can also read as closed lids). Head scrolling, recentring, the 12 practice tasks
+  and the in-app keyboard use the head only. Without gaze for 1 s, or if the model
+  fails, the head keeps control.
+- The diagnostics log adds an `eye assist` line (gaze rate, share of time in eye
+  mode, switches) only while the setting is in use.
+
+All constants are development values, not validated thresholds. The 640×480 frame is
+cropped from the 1080p head stream, and the camera intrinsics are another camera's,
+so gaze accuracy in this mode has not been measured.
+
 ## Performance diagnostics (issue #145)
 
 Measurement only, for the reported lag (smooth for 2–3 s after calibration, then

@@ -137,6 +137,9 @@ class Session:
         self.check_gaze = DesktopGazeFilter()
         self.phase = "preparation"
         self.calibrated = False
+        # Issue #179: an optional second round fits the eyes after the head.
+        self.calibration_stage = "head"
+        self.eye_calibrated = False
         self.skip_check = False  # set from the "calibration_check" preference
         self.message = ""
         self.token = 0
@@ -211,7 +214,8 @@ class Session:
             or geometry[4] <= 0
         ):
             raise ValueError("Invalid window geometry")
-        self.calibrated = False
+        self.calibrated = self.eye_calibrated = False
+        self.calibration_stage = "head"
         self.geometry = list(geometry)
         self.calibration_variant = variant
         self.calibration_started = self.calibration_seconds = None
@@ -264,6 +268,30 @@ class Session:
             self.transition("ready")
             return
         self.transition("check")
+
+    def start_eye_calibration(self):
+        """The same points again, now with a still head and only the eyes (Issue #179)."""
+        if not self.calibrated or self.geometry is None:
+            raise ValueError("Önce kafa kalibrasyonunu tamamla.")
+        self.calibration_stage, self.eye_calibrated = "eye", False
+        self.index, self.samples, self.training = 0, [], []
+        self.message = ""
+        self.transition("calibration")
+
+    def finish_eye_calibration(self, fitted):
+        """End the eye round; the head calibration stays valid either way."""
+        self.eye_calibrated = bool(fitted)
+        self.index, self.samples = 0, []
+        self.message = ""
+        self.transition("ready")
+
+    @property
+    def calibrating_eyes(self):
+        return self.calibration_stage == "eye" and self.phase in (
+            "calibration",
+            "calibration_retry",
+            "fitting",
+        )
 
     def set_regions(self, regions):
         if self.phase == "keyboard":
@@ -329,6 +357,8 @@ class Session:
         self.stabilizer.reset()
         if self.phase in ("demo", "keyboard") and self.paused_at is None:
             self.paused_at = now
+        elif self.calibrating_eyes:
+            self.finish_eye_calibration(False)
         elif self.phase in ("calibration", "calibration_retry", "check", "fitting"):
             self.calibrated = False
             self.fail("Göz ayarı yarıda kaldı. Hazır olduğunda yeniden başlayabilirsin.")
@@ -426,7 +456,11 @@ class Session:
                 self.samples = []
                 self.index += 1
                 final = self.index == len(self.calibration_points)
-                if final and self.calibration_started is not None:
+                if (
+                    final
+                    and self.calibration_stage == "head"
+                    and self.calibration_started is not None
+                ):
                     self.calibration_seconds = now - self.calibration_started
                 self.transition("fitting" if final else "calibration")
         elif self.phase == "check":
@@ -540,6 +574,8 @@ class Session:
             phase=self.phase,
             calibration_variant=self.calibration_variant,
             calibration_seconds=self.calibration_seconds,
+            calibration_stage=self.calibration_stage,
+            eye_calibrated=self.calibrated and self.eye_calibrated,
             scenario=self.scenario,
             can_demo=self.calibrated or self.phase in ("ready", "results"),
             message=self.message,

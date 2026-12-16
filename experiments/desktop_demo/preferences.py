@@ -28,6 +28,9 @@ DEFAULTS = {
     "calibration_check": False,
     "magnet_strength": "medium",
     "face_hold": True,
+    # Issue #179: the eyes move the cursor while the head is still (head mode). Off
+    # starts no gaze model at all.
+    "eye_assist": False,
     "browser_fields": True,
     "wink_sensitivity": "medium",
     "wink_right_min_ms": 250,
@@ -101,7 +104,7 @@ def validated(values):
         raise ValueError("Geçersiz klavye konumu.")
     if any(result[key] not in ACTIONS for key in GESTURE_KEYS):
         raise ValueError("Geçersiz yüz hareketi eylemi.")
-    for key in ("calibration_check", "face_hold", "browser_fields", *ENABLED_KEYS):
+    for key in ("calibration_check", "face_hold", "eye_assist", "browser_fields", *ENABLED_KEYS):
         if type(result[key]) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
     if result["magnet_strength"] not in MAGNET_STRENGTHS:

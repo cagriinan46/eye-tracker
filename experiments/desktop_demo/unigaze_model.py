@@ -33,6 +33,9 @@ class CameraModel:
         self.desktop_blink = False
         self.blink_samples = None
         self.eye_samples = None
+        # Optional eye control of head mode (Issue #179): "off", "idle" or "run".
+        self.eye_mode = "off"
+        self.eye_status, self.eye_error, self.eye_results = "off", None, []
         self.filter_history_ms = None
         self.collect_timing = False  # Set by --perf-diagnostics (issue #145).
         self.last_timing = None
@@ -135,6 +138,7 @@ class CameraModel:
             preview=bool(preview),
             timing=bool(getattr(self, "collect_timing", False)),
             blink=self.desktop_blink,
+            eye=getattr(self, "eye_mode", "off"),
         )
         with self.preview_lock:
             if preview:
@@ -148,6 +152,9 @@ class CameraModel:
         self.eyes_closed = r.get("eyes_closed")
         self.blink_samples = r.get("blink_samples")
         self.eye_samples = r.get("eye_samples")
+        self.eye_status = r.get("eye_status", "off")
+        self.eye_error = r.get("eye_error")
+        self.eye_results = r.get("eye_results") or []
         self.filter_history_ms = r["filter_history_ms"]
         return r["captured"], r["features"], r["point"], r["preview"]
 

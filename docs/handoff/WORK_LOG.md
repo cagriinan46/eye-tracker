@@ -2843,3 +2843,243 @@ keep-alive existed, is still unexplained.
 - PR #178 awaits human review and merge. After the merge,
   `fix/desktop-cursor-mouse-moved` (only e96f431, carried here) can be
   deleted.
+
+## 2026-12-16 — merge record: PR #178
+
+PR #178 was merged on 2026-12-08 as 841cf15 (checked on GitHub). The #176 entries
+above recorded it as pending.
+
+## 2026-12-16 — Issue #179: optional eye control while the head is still
+
+**Request (Fatih):** the cursor should follow the head while the head moves and the
+eyes while the head is still, as a setting, because Fatih also likes the current
+behaviour. The plan proposed MPIIFaceGaze. Fatih chose **UniGaze** and required
+that no gaze model runs while the setting is off.
+
+**Change (fe289c6, branch `feature/179-eye-assist-head-mode`):**
+- `eye_assist` preference, default off, switch under Settings → İmleç (head mode).
+- `experiments/unigaze/eye_worker.py` and `eye_stream.py`: a separate UniGaze
+  process fed by a thread in the head worker with the newest frame (centre 4:3 part,
+  640×480). Modes: `off` (no process), `idle` (loaded), `run` (eye round and desktop
+  control only).
+- A second 13-point round for the eyes after the nose round. Esc or a model failure
+  skips it and keeps the head calibration.
+- `eye_assist.py` (pure logic) in the desktop loop: 0.4 s of rest hands over without
+  a jump, the cursor follows the change in gaze, and a head movement over 80 px
+  glides back in 0.35 s. Closures and expressions hold it. Head scrolling,
+  recentring, practice tasks and the in-app keyboard use the head only.
+- Diagnostics log: an extra `eye assist` line while the setting is in use.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1138 passed,
+  16 failed. The same 16 SVR tests failed before the change (1114 passed, 16
+  failed); `sklearn` is not installed in this environment.
+- `uvx ruff check .`, `uvx ruff format --check .` (423 files) and `git diff --check`
+  passed.
+- Real processes, **no camera**, scikit-image's bundled `astronaut.png` scaled into a
+  1920×1080 frame, `cv2.VideoCapture` replaced (Fatih's Mac, Apple M5). Head worker
+  read rate over 4–8 s:
+
+| Setting | Head | Gaze | Gaze processes |
+| --- | --- | --- | --- |
+| off | 26.5 fps | – | 0 |
+| idle | 27.0 fps | – | 2 |
+| run | 26.8 fps | 7.0 fps | 2 |
+| off again | – | – | 0 |
+
+- UniGaze load time: 57.3 s on the first start, 7.0–7.8 s on later starts.
+- Settings, home, eye-round and ready screens were viewed in headless Chrome with a
+  stubbed API.
+
+**Not verified:** no camera was opened and no participant data was read or recorded.
+Gaze accuracy, switching and the 20 % frame-rate limit in real desktop use are
+pending Fatih's live check. Fatih's logs of 2026-12-11 show about 10–11 fps in
+desktop control, lower than this benchmark; the reason was not investigated.
+
+**Known limits:**
+- The thresholds (0.4 s, 40 px, 80 px) are guesses to be judged live.
+- The intrinsics file is another camera's, and the 640×480 frame is cropped from the
+  1080p stream instead of being captured natively.
+- UniGaze needs exactly one face in the picture; with a second person the head keeps
+  control.
+
+**Published:** PR #180 (open, pending human review).
+
+## 2026-12-16 — Issue #179: first live run not good enough; eyes bring near, head places
+
+**Live (Fatih, first version fe289c6):** "göz ile kontrol istedigim kadar iyi degil".
+What bothered him most: the cursor going to the wrong place.
+
+**Log of that run (14:35–14:39, 44 windows of 5 s):**
+- Head 30 fps, gaze 8.7 fps on average, so speed was not the limit. The run was
+  with the setting on only; there is no off run from the same session.
+- The eyes took over 81 times in 220 s, about every 2.7 s. Each time the cursor had
+  first returned to the nose point.
+- Eye-round fit error 0.053 of the window, about 50–80 px. This is the error on the
+  fitted points themselves, not a test on new points.
+
+**Causes in our code:**
+- A head movement over 80 px pulled the cursor back to the nose point.
+- The first version followed the *change* in gaze and assumed the user was looking at
+  the cursor when the eyes took over. If not, the cursor was off by that distance.
+
+**Change (9072ca2, approved by Fatih: "evet onaylıyorum, ince ayarı ekle"):** this
+replaces the issue's "when the head moves, the cursor glides back to the head".
+- A clear, steady look puts the cursor at the gaze point. Small head movements then
+  adjust it from there. The eyes act again only on a clear new look.
+- A large head turn (160–450 px of travel) removes the offset in step with the turn.
+- The gaze error at gesture clicks corrects later looks nearby (memory only), and is
+  logged in pixels. This gives a first real accuracy measure.
+- Head scrolling no longer loses the cursor's place. Recentring returns to the nose.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1145 passed,
+  16 failed (the same SVR tests, `sklearn` missing). `uvx ruff check .`,
+  `uvx ruff format --check .` and `git diff --check` passed.
+- Simulation with random targets, gaze error 60 or 120 px, gaze noise 25–60 px per
+  axis: looks were detected in at least 24 of 25 trials. With 60 px noise the cursor
+  first moved by itself 0.8–1.5 times per 20 s. Averaging the remembered look
+  over 10 samples reduced this to at most 0.07. This is synthetic, not evidence of
+  real accuracy.
+
+**Pending:** Fatih's live check. Small targets still need the head: the gaze point
+alone stays tens of pixels off.
+
+## 2026-12-16 — Issue #179: second live run; gaze mapping made robust to head movement
+
+**Live (Fatih, second version 9072ca2, 14:50–14:52):** "kafamız hareket ettiğinde
+kalibrasyon mecburen bozuluyor bunu engelleyemez miyiz".
+
+**Log of that run:**
+- Head 30 fps (median), gaze mostly 5–11 fps.
+- Gaze error at 9 gesture clicks: 143, 125, 326, 179, 107, 64, 238, 118, 125 px. Median
+  125, mean 158. The eye-round fit error was 0.059 of the window.
+- The click correction did **not** help in this run: corrected median 125, mean 157.
+  It is kept for now and will be judged on the next log.
+
+**Cause:** the mapping used gaze angles alone, fitted with a still head. Angles do not
+contain where the eyes are, so a moved head shifts the point. This is known from
+`experiments/comfortable_gaze/RESULTS.md`: after a deliberate sideways shift the mean
+error was 330 px with angles and 59 px with the gaze ray projected to the camera plane.
+With normal posture they were about equal (39.2 and 40.6 px). With a deliberate tilt
+the ray was worse (126 against 97 px).
+
+**Change (e5f57f1), eye control only; the UniGaze mode keeps its mapping:**
+- `gaze_geometry.py`: gaze ray at the camera plane plus head yaw and pitch.
+- `eye_mapping.py`: gaze recorded in the nose round (turned head) and in the eye round
+  (still head) is fitted together. Head angles are used only if they lower the error
+  at left-out points. They are not extrapolated.
+- The calibration logs the turned-head error at left-out points for the new and the
+  first mapping on the same data.
+
+**Found by running the real model:** the first implementation rejected every gaze
+sample, because UniGaze's gaze vector points away from the camera. The synthetic tests
+had assumed the opposite sign. Fixed, and the tests now use the real sign.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1150 passed,
+  16 failed (the same SVR tests). Ruff check, format check and `git diff --check`
+  passed.
+- Real eye process on the bundled portrait: valid features, 7.9 fps.
+- A synthetic test with a moved and turned head is included. It is not evidence of
+  real accuracy.
+
+**Pending:** Fatih's live check. The nose pointer itself is still the nose-tip position
+in the image, which also moves when the user shifts in the seat. That was not changed.
+
+## 2026-12-16 — Issue #179: third live run; gaze stopped when the face left the centre
+
+**Live (Fatih, third version e5f57f1, 15:01–15:04):** after "Kafa ortala" it felt as if
+eye control was lost.
+
+**Log of that run:**
+- Until 15:02:59 gaze ran at about 5–11 fps. From 15:03:00 it was 0 in most 5 s windows,
+  while the head stayed at 30 fps and 100 % valid. The gaze process was still alive.
+- The gaze loss came first. About 30 s later the cursor offset went to 0, which fits
+  "Kafa ortala" or a large head turn. Recentring was not logged. Without gaze, no new
+  look could bring the cursor back to the eyes.
+- Turned-head error at left-out calibration points: 0.121 of the window with the gaze
+  ray, 0.148 with the first version's angles, 0.125 with head angles added (so they were
+  not used). 11 of 13 nose-round points had gaze data.
+- Gaze error at 6 clicks with gaze: 538, 120, 51, 85, 22, 118 px (median 102), corrected
+  median 84. Too few clicks to compare with the earlier run (median 125 at 9 clicks).
+
+**Cause (most likely; that log has no reason field):** the gaze process searched the
+face again in a fixed centre crop scaled to 640x480, and needed two further face models
+to agree. With the real models on the bundled portrait, the old path gave gaze at only 6
+of 24 face positions and sizes.
+
+**Change (154f4be):**
+- `eye_extractor.py`: the picture follows the face found by the head pointer and the
+  camera matrix follows the picture. The two extra face models are no longer used here.
+- `geometry.py`: `prepare_frame` and `normalize_frame` take an optional camera. The
+  default is unchanged, so the UniGaze mode and the experiments behave as before.
+- The log now has the outcome of every gaze frame and a line for each recentring.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1162 passed, 16
+  failed (the same SVR tests). Ruff check, format check and `git diff --check` passed.
+- Same portrait, real models: gaze at 24 of 24 positions; close to the old values where
+  both worked. This shows availability, not accuracy.
+- Real head tracker and gaze process together, no camera, face moving: gaze on every
+  processed frame at all 5 places where the head was tracked, 7.8–15.0 fps. At the other
+  4 places (top, bottom, far and the last return) the head tracker itself lost the small
+  portrait, so they say nothing about gaze.
+
+**Pending:** Fatih's live check, then Fatih's review and merge.
+
+## 2026-12-16 — Issue #179: fourth live run; gaze held, an open menu froze the cursor
+
+**Live (Fatih, branch at bb1ff50, 20:47–20:48):** "kontrol gitti bir ara".
+
+**Log of that run (about 25 s of control, then the freeze):**
+- Gaze: every processed frame valid in all five 5 s windows, 11.8–15.0 fps, head 30 fps.
+  No recentring was logged, so "Kafa ortala" was not tried. The run is too short to
+  close the lost-gaze fix.
+- Turned-head error at left-out calibration points: 0.113 of the window with the new
+  mapping (head angles used), 0.189 with the first version's angles. 12 of 13 nose-round
+  points had gaze data. One click: gaze error 48 px.
+- 20:48:12.441 wink click at (29, 20), the place of the Apple menu. The main loop then
+  stopped within about 40 ms and ran again 30.8 s later.
+
+**Cause:** the loop was scheduled with `AppHelper.callLater`, which fires only in the
+default run-loop mode. While a menu of our own app is open, macOS runs the loop in
+menu-tracking mode, so cursor, gestures and Escape handling stop. Reproduced without UI:
+0 calls per second in that mode. That the menu belonged to our app in the live run is
+inferred from the position and timing. This is not part of eye control: the line is
+the same on main and affects every desktop-control mode.
+
+**Change (46af94e):** `call_later` in `macos_desktop.py` uses a timer in the common modes:
+48 calls per second in menu-tracking mode, 50 in the default mode. New test for it.
+
+**Checks:** `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1163
+passed, 16 failed (the same SVR tests). Ruff check, format check and `git diff --check`
+passed. Not tried with a real open menu.
+
+**Pending:** Fatih's live check (Apple menu, "Kafa ortala", moving in the seat), then
+Fatih's review and merge.
+
+## 2026-12-16 — Issue #179: fifth live run; Fatih accepts it as usable
+
+**Live (Fatih, 20:54–20:58, branch at c51ded0):** "tamam şuanda kullanılabilir ileride
+dahada geliştiririz".
+
+**Log of the two runs (about 85 s and 95 s of control):**
+- No main-loop gap. A click at (30, 18), the place of the Apple menu, no longer froze it.
+- Gaze: no lost-face outcome; 2056 processed frames valid, 30 with closed eyes. One
+  recentring, at 20:54:58; gaze went on and new looks moved the cursor after it.
+- Gaze error at clicks, median: 122 px at 12 clicks in the first run (including 772 and
+  643 px on eyebrow clicks near the Dock, so the user was probably looking elsewhere);
+  90 px at 9 clicks in the second run. With the click correction: 117 and 71 px.
+- Second calibration: turned-head error at left-out points 0.062 of the window, 0.121
+  with the first version's angles.
+
+**Open, for later tasks:**
+- Accuracy is still tens of pixels; small targets need the head. The camera intrinsics
+  are another camera's.
+- The first calibration had usable gaze at none of the nose-round points (5 dropped, 8
+  without data), so it fell back to the eye round alone. The cause is not known.
+- Gaze fell from about 14 to 5–9 fps during the second run. The cause is not known.
+- The click correction helped in this run but not in the second live run.
+
+**Pending:** Fatih's review and merge of PR #180.

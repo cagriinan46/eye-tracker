@@ -670,6 +670,50 @@ are unmeasured. Windows is not supported.
     closing both eyes for 1.0 s.
   - In gaze mode, the arrow panel is unchanged.
 
+### Eye control while the head is still (issue #179)
+
+Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head mode only,
+**off by default**.
+
+- **Off:** head mode as before. No UniGaze process is started or loaded, and there
+  is no extra calibration round.
+- **On:** the head worker starts UniGaze in its own process and hands it the newest
+  camera frame (the part around the face, 640×480), so head frames never wait for it. The
+  model infers only during the eye round and desktop control. The first start can
+  take about a minute; calibration waits for it.
+- **Calibration:** after the nose round, the same 13 points are shown again. Keep
+  the head still and look with the eyes only. Esc skips this round and keeps the
+  head calibration.
+- **Face position** (`eye_extractor.py`): the gaze model gets a picture that follows
+  the face found by the head pointer, with a matching camera matrix. Sitting off-centre
+  or farther away therefore does not stop the gaze while the head is tracked.
+- **Head movement** (`gaze_geometry.py`, `eye_mapping.py`): the mapping uses where the
+  gaze ray meets the camera plane, not the gaze angles alone, so moving in the seat
+  does not shift the point by itself. Gaze is also recorded in the nose round, where
+  the head turns and the eyes look at the dot. Both rounds are fitted together. Head
+  angles are added only if they lower the error at left-out points. The log line
+  `eye calibration` gives the turned-head error of the new mapping (`ray`,
+  `ray_head`) and of the first version (`angles`), as a share of the window.
+- **Desktop control** (`eye_assist.py`): the cursor is always the head point plus an
+  offset. A clear, steady look (150 px away from the last look and from the cursor,
+  head at rest for 0.4 s) puts the cursor at the gaze point. Small head movements
+  then adjust it from there, one to one, and the eyes stay out until they clearly
+  look somewhere else. A large head turn (160 to 450 px of travel) removes the
+  offset in step with the turn, so the cursor ends at the nose point.
+- **Clicks teach:** a gesture click shows where the user was really looking. The
+  gaze error at recent clicks (at most 160 px) corrects later looks nearby. This
+  stays in memory and is lost when desktop control ends.
+- Closures and face gestures hold the cursor (at most 1.5 s, because looking down
+  can also read as closed lids). Recentring and a tracking gap over 0.6 s return to
+  the nose point. Head scrolling, the 12 practice tasks and the in-app keyboard use
+  the head only. Without gaze, the head keeps moving the cursor.
+- The diagnostics log adds, only while the setting is in use, an `eye assist` line
+  (gaze rate, looks, share of time with an offset) and the gaze error at each click.
+
+All constants are development values, not validated thresholds. The 640×480 picture is
+cropped from the 1080p head stream, and the camera intrinsics are another camera's,
+so gaze accuracy in this mode has not been measured.
+
 ## Performance diagnostics (issue #145)
 
 Measurement only, for the reported lag (smooth for 2–3 s after calibration, then

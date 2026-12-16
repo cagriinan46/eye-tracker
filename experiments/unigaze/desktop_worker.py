@@ -294,6 +294,7 @@ class HeadEngine(Engine):
         # scores. EYE_TRACKER_DUAL_MEDIAPIPE=1 restores the separate gesture one.
         self.shares_face_landmarker = os.environ.get("EYE_TRACKER_DUAL_MEDIAPIPE") != "1"
         self.signal = signal
+        self.eyes = None  # optional UniGaze process (Issue #179); only while switched on
         source = "nose tip" if signal == "nose" else "RAY"
         self.model_description = f"Head {source} (MediaPipe) + standardized Ridge alpha0.1"
         super().__init__(camera_index)
@@ -330,6 +331,9 @@ class HeadEngine(Engine):
         features, eyes, reason = self.pair.observe(frame, captured_ns)
         if self.shares_face_landmarker and self.pair.last_blendshapes is not None:
             self.blinks.push(*self.pair.last_blendshapes)
+        gaze = getattr(self, "eyes", None)
+        if gaze is not None:
+            gaze.offer(captured_ns, frame, self.pair.last_landmarks)
         ratios = eye_opening(eyes) if eyes is not None else None
         closure = self.eye_closure.update(ratios) if ratios is not None else None
         # EyeClosure reports None when only one eye looks closed, which also happens
@@ -358,6 +362,35 @@ class HeadEngine(Engine):
         if points and snapshot["preview"] is not None:
             snapshot["face_preview"] = points
         return snapshot
+
+    def set_eye_mode(self, mode):
+        """``off``: no gaze process exists; ``idle``: loaded; ``run``: inferring."""
+        if mode == "off":
+            if self.eyes is not None:
+                self.eyes.close()
+                self.eyes = None
+            return
+        if self.eyes is None:
+            from .eye_stream import EyeStream
+
+            self.eyes = EyeStream(self.cv2)
+        self.eyes.run(mode == "run")
+
+    def eye_report(self):
+        if self.eyes is None:
+            return dict(eye_status="off", eye_error=None, eye_results=[], eye_reasons={})
+        return dict(
+            eye_status=self.eyes.status,
+            eye_error=self.eyes.error,
+            eye_results=self.eyes.drain(),
+            eye_reasons=self.eyes.drain_reasons(),
+        )
+
+    def close(self):
+        eyes, self.eyes = getattr(self, "eyes", None), None
+        if eyes is not None:
+            eyes.close(timeout=4)
+        super().close()
 
     def recentre(self):
         recentred = self.mapping.recentre()
@@ -402,11 +435,15 @@ def main(fd, camera_index, preview_fd=None, model_name="unigaze", head_signal="r
             if command == "close":
                 break
             if command == "read":
+                if model_name == "head":
+                    engine.set_eye_mode(request.get("eye", "off"))
                 response = engine.read(
                     request.get("preview", False),
                     request.get("timing", False),
                     request.get("blink", False),
                 )
+                if model_name == "head":
+                    response.update(engine.eye_report())
             elif command == "fit":
                 response = dict(
                     status="ok", error=engine.fit(request["features"], request["labels"])

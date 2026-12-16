@@ -9,6 +9,7 @@ from math import isfinite
 
 import AppKit as UI
 import ApplicationServices as AX
+import Foundation
 import objc
 import Quartz
 from PyObjCTools import AppHelper
@@ -21,6 +22,7 @@ from eye_tracker.platform_adapters.macos_outline import _screen_matches
 from eye_tracker.platform_adapters.macos_workspace import open_mission_control
 
 from .desktop_gaze_filter import DesktopGazeFilter
+from .eye_assist import HeadEyePointer
 from .eye_gestures import FACE_GESTURES, EyeGestures
 from .hold_key import R_KEY_CODE, HoldKey
 from .macos_keyboard import FocusKeyboard, WebAccessibility
@@ -99,6 +101,21 @@ def move_cursor(point, previous=None):
     Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
 
 
+def call_later(delay, func):
+    """Run ``func`` on the main thread after ``delay`` s, also while a menu is open.
+
+    ``AppHelper.callLater`` waits for the default run-loop mode. An open menu of this
+    app (such as the Apple menu) keeps the loop in another mode, which froze the
+    cursor and the gestures for 30.8 s (Issue #179, fourth live run).
+    """
+
+    def fire(_timer):
+        func()
+
+    timer = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(delay, False, fire)
+    Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(timer, Foundation.NSRunLoopCommonModes)
+
+
 class DesktopStats:
     """Every 5 s, log aggregate desktop-loop numbers (no images, no positions)."""
 
@@ -156,6 +173,20 @@ class DesktopStats:
                 None if toolbar is None else toolbar.face_holding,
                 *levels,
             )
+            assist = getattr(desktop, "eye_assist", None)
+            if assist is not None:
+                looks, samples, offset_samples, gaze = assist.counts()
+                logger.info(
+                    "eye assist %.0fs gaze=%d (%.1f fps) looks=%d offset=%.0f%% corrections=%d "
+                    "outcomes=%s",
+                    now - self.since,
+                    gaze,
+                    gaze / max(1e-6, now - self.since),
+                    looks,
+                    100 * offset_samples / max(1, samples),
+                    len(assist.corrections),
+                    getattr(desktop.api, "drain_eye_reasons", dict)(),
+                )
             self.reset(now)
 
 
@@ -174,6 +205,7 @@ class MacOSDesktop:
         self.stats = DesktopStats()
         self.magnet = RingMagnet()
         self.fixation = DesktopGazeFilter()
+        self.eye_assist = None  # exists only while the eyes may move the cursor (#179)
         self.aim = PointerSmoother(fast=0.065, slow=0.16)
         self.cursor = PointerSmoother(fast=0.055, slow=0.12)
 
@@ -293,6 +325,7 @@ class MacOSDesktop:
             self.ring.close()
         self.toolbar = self.ring = self.feed = None
         self.fixation.reset()
+        self.eye_assist = None
         self.aim.reset()
         self.cursor.reset()
         self.magnet.reset()
@@ -444,6 +477,11 @@ class MacOSDesktop:
         ):
             # A gesture click supersedes the pending dwell click.
             self.toolbar.cancel_mode()
+        assist = getattr(self, "eye_assist", None)
+        if assist is not None and point is not None and action in ("left", "right", "double"):
+            error = assist.clicked(point)
+            if error is not None:
+                logger.info("gaze error at click %.0f px, corrected %.0f px", *error)
         if action in ("left", "right"):
             self.toolbar.click(action, point)
         elif action == "double":
@@ -465,12 +503,42 @@ class MacOSDesktop:
             return  # the recentre hint explains the next step
         self.toolbar.show_hint(f"{label} → {ACTION_LABELS[action]}")
 
+    def with_eyes(self, stamp, head):
+        """Issue #179: the eyes bring the cursor near, small head movements place it.
+
+        Without the setting (or an eye calibration) this returns ``head`` untouched.
+        """
+        drain = getattr(self.api, "drain_eye_points", None)
+        points = drain() if drain is not None else None
+        if points is None:
+            self.eye_assist = None
+            return head
+        if getattr(self, "eye_assist", None) is None:
+            self.eye_assist = HeadEyePointer(self.size)
+        recentres = getattr(self.api, "_recentre_count", 0)
+        if recentres != getattr(self, "seen_recentres", recentres):
+            self.eye_assist.reset()  # the centre the user asked for is the head point
+        self.seen_recentres = recentres
+        x, y, width, height = self.viewport
+        toolbar = self.toolbar
+        return self.eye_assist.update(
+            stamp,
+            head,
+            [
+                (seen, None if point is None else (x + point[0] * width, y + point[1] * height))
+                for seen, point in points
+            ],
+            held=bool(self.gestures.pending or toolbar.face_holding),
+            head_only=toolbar.head_scroll is not None or toolbar.head_scroll_pending,
+        )
+
     def update(self, now, frame):
         stamp, normalized, closed, blink_samples, *rest = frame
         self.eye_gestures(rest[0] if rest else None)
         valid = 0 <= now - stamp <= 0.3 and closed is not None
         self.last_stamp, self.last_valid = stamp, valid
         raw = desktop_point(normalized, self.viewport, self.size) if valid and not closed else None
+        raw = self.with_eyes(stamp, raw)
         point = self.fixation.update(stamp, raw)
         aim = self.aim.update(now, point) if point is not None else None
         owned = self.toolbar.tick(stamp, now, point, closed is True, self.last_cursor)
@@ -577,7 +645,7 @@ class MacOSDesktop:
             logger.exception("Desktop controls stopped")
             self.api.desktop_failed(str(error))
             self.stop()
-        AppHelper.callLater(1 / 60 if self.toolbar else 0.1, self.tick)
+        call_later(1 / 60 if self.toolbar else 0.1, self.tick)
 
     def close(self, *args):
         self.closed = True

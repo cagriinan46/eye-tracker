@@ -59,14 +59,14 @@ def camera_parameters():
     return np.array(report["camera_matrix"]), np.array(report["distortion_coefficients"])
 
 
-def prepare_frame(raw):
+def prepare_frame(raw, camera=None):
     if raw.shape != (480, 640, 3) or raw.dtype != np.uint8:
         raise ValueError("Expected unmirrored native 640x480 uint8 BGR")
-    k, dist = camera_parameters()
+    k, dist = camera or camera_parameters()
     return cv2.undistort(raw, k, dist, None, k)
 
 
-def normalize_frame(corrected, landmarks):
+def normalize_frame(corrected, landmarks, camera=None):
     """Exactly one face's landmarks on prepare_frame output; K unchanged, D=0."""
     if corrected.shape != (480, 640, 3) or corrected.dtype != np.uint8:
         raise ValueError("Expected corrected 640x480 uint8 BGR")
@@ -79,7 +79,7 @@ def normalize_frame(corrected, landmarks):
         return None
     if np.linalg.matrix_rank(lm - lm.mean(0)) < 2:
         return None
-    k, _ = camera_parameters()
+    k, _ = camera or camera_parameters()
     pts = lm[LANDMARK_SIX].reshape(6, 1, 2)
     ok, hr, ht = cv2.solvePnP(FACE_SIX, pts, k, np.zeros(5), flags=cv2.SOLVEPNP_EPNP)
     if not ok:

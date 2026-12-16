@@ -26,6 +26,7 @@
         </div>
         <figcaption class="camera-caption">
           <span id="cameraBadge" class="badge" role="status">Yüz takibi kapalı</span>
+          <span id="eyeBadge" hidden></span>
           <span id="cameraFormat"></span>
         </figcaption>
       </figure>
@@ -125,6 +126,7 @@
 <div class="time-row"><div><h4>Kaş kaldırma süresi</h4><p>Kaşları kaldırılmış tutma süresi.</p></div><div class="stepper" data-time="brows_hold_ms"><button data-dir="-1" aria-label="Kaş kaldırma süresi azalt">−</button><output aria-live="polite"></output><button data-dir="1" aria-label="Kaş kaldırma süresi artır">+</button></div></div>
 <button id="gestureDefaults" class="quiet">Algılama ayarlarını sıfırla</button></div></section>
 <section class="setting-section"><h2>İmleç</h2>
+<div id="eyeAssistRow" class="setting-row" hidden><div><h3>Baş sabitken gözle kontrol</h3><p>Bir yere bakınca imleç oraya yaklaşır. Başını az oynatarak tam yerine getirirsin. Başını belirgin çevirince imleç burnunu izler. Açıkken göz modeli de çalışır ve bilgisayarı daha çok yorar. Kapalıyken göz modeli hiç başlatılmaz.</p><p id="eyeAssistStatus" class="small" role="status"></p></div><button id="eyeAssistToggle" class="toggle" role="switch" aria-checked="false" aria-label="Baş sabitken gözle kontrol"><span></span></button></div>
 <div class="setting-row"><div><h3>İmleç mıknatısı</h3><p>İmleç yakındaki bir düğmeye yaklaşınca onun ortasına çekilir. Güçlüde uzaktan ve çabuk çeker; yan yana küçük öğelerde (ör. tarayıcı sekmeleri) istemediğin yere çekiyorsa zayıflat. Kapalıyken imleç tam başının gösterdiği yerde kalır.</p></div><div class="segmented" role="group" aria-label="İmleç mıknatısı gücü"><button data-magnet="off" aria-pressed="false">Kapalı</button><button data-magnet="weak" aria-pressed="false">Zayıf</button><button data-magnet="medium" aria-pressed="false">Orta</button><button data-magnet="strong" aria-pressed="false">Güçlü</button></div></div>
 <div class="setting-row"><div><h3>İfade sürerken imleci tut</h3><p>Gülümseme, ağız açma gibi ifadeler kafa açısını değiştirdiği için imleç o sırada yerinde tutulur.</p></div><button id="faceHoldToggle" class="toggle" role="switch" aria-checked="true" aria-label="İfade sürerken imleci tut"><span></span></button></div>
 </section>
@@ -146,7 +148,7 @@
   </div>
 </section>
 </div></main></section>
-<section id="measurement" class="measurement"><div id="fixation" class="fixation"><span class="fixation-center"></span><span class="measure-bar"><i id="measureProgress"></i></span><span id="measureLabel" class="measure-label"></span></div><div id="calibrationRetry" class="measure-info hidden"><p id="retryMessage"></p><button id="retryCalibration" class="primary">Bu noktayı tekrar dene</button></div><div id="fitting" class="measure-info hidden">Kalibrasyon hazırlanıyor…</div><button id="cancelMeasure" class="quiet">Kalibrasyonu bitir · Esc</button></section>
+<section id="measurement" class="measurement"><div id="fixation" class="fixation"><span class="fixation-center"></span><span class="measure-bar"><i id="measureProgress"></i></span><span id="measureLabel" class="measure-label"></span></div><div id="calibrationRetry" class="measure-info hidden"><p id="retryMessage"></p><button id="retryCalibration" class="primary">Bu noktayı tekrar dene</button></div><div id="fitting" class="measure-info hidden">Kalibrasyon hazırlanıyor…</div><div id="eyeRound" class="measure-info hidden" role="status"><h1>Sıra gözlerinde</h1><p>Başını sabit tut. Noktaları yalnız gözlerinle izle.</p></div><button id="cancelMeasure" class="quiet">Kalibrasyonu bitir · Esc</button></section>
 <section id="ready" class="results ready hidden">
   <h1>Kalibrasyon tamamlandı</h1>
   <p id="readyCopy">İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.</p>

@@ -3083,3 +3083,27 @@ dahada geliştiririz".
 - The click correction helped in this run but not in the second live run.
 
 **Pending:** Fatih's review and merge of PR #180.
+
+## 2026-12-16 — PR #180 merged (correction); Issue #181: two scrollbars in Settings
+
+**Correction:** the entries above record PR #180 as pending. Fatih merged it on 2026-12-16
+at 18:02 UTC (squash commit 52d7fc3). Main was identical to the branch, CI on main passed,
+and the branch `feature/179-eye-assist-head-mode` was deleted locally and on GitHub.
+
+**Request (Fatih):** fix the two scrollbars, which make the app look buggy; and write a
+plan for the eye-control improvements for later days. The plan is issue #182. No step of it
+is approved yet.
+
+**Cause:** on the Settings page the absolutely positioned `.sr-only` labels had no
+positioned parent inside the scrolling area, so they made the window itself 2889 px tall.
+
+**Change:** `.main` is `position: relative`. One CSS rule and a test for it.
+
+**Checks:**
+- Headless Chrome, 960x640, 1280x800 and 1512x870: before, the window and the content area
+  both scrolled in Settings; after, only the content area does, and the end of Settings can
+  be reached. Home, Help, calibration and ready pages do not scroll the window.
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 16 failed, 1164 passed (the SVR tests, `sklearn` missing).
+- Ruff check, format check and `git diff --check` passed. Not yet seen in the real app.
+
+**Pending:** Fatih's review and merge.

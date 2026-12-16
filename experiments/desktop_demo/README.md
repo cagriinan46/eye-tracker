@@ -678,7 +678,7 @@ Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head
 - **Off:** head mode as before. No UniGaze process is started or loaded, and there
   is no extra calibration round.
 - **On:** the head worker starts UniGaze in its own process and hands it the newest
-  camera frame (centre 4:3 part, 640×480), so head frames never wait for it. The
+  camera frame (the part around the face, 640×480), so head frames never wait for it. The
   model infers only during the eye round and desktop control. The first start can
   take about a minute; calibration waits for it.
 - **Calibration:** after the nose round, the same 13 points are shown again. Keep
@@ -710,7 +710,7 @@ Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head
 - The diagnostics log adds, only while the setting is in use, an `eye assist` line
   (gaze rate, looks, share of time with an offset) and the gaze error at each click.
 
-All constants are development values, not validated thresholds. The 640×480 frame is
+All constants are development values, not validated thresholds. The 640×480 picture is
 cropped from the 1080p head stream, and the camera intrinsics are another camera's,
 so gaze accuracy in this mode has not been measured.
 

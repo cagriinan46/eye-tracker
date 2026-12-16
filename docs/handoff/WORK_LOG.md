@@ -2904,3 +2904,43 @@ desktop control, lower than this benchmark; the reason was not investigated.
   control.
 
 **Published:** PR #180 (open, pending human review).
+
+## 2026-12-16 — Issue #179: first live run not good enough; eyes bring near, head places
+
+**Live (Fatih, first version fe289c6):** "göz ile kontrol istedigim kadar iyi degil".
+What bothered him most: the cursor going to the wrong place.
+
+**Log of that run (14:35–14:39, 44 windows of 5 s):**
+- Head 30 fps, gaze 8.7 fps on average, so speed was not the limit. The run was
+  with the setting on only; there is no off run from the same session.
+- The eyes took over 81 times in 220 s, about every 2.7 s. Each time the cursor had
+  first returned to the nose point.
+- Eye-round fit error 0.053 of the window, about 50–80 px. This is the error on the
+  fitted points themselves, not a test on new points.
+
+**Causes in our code:**
+- A head movement over 80 px pulled the cursor back to the nose point.
+- The first version followed the *change* in gaze and assumed the user was looking at
+  the cursor when the eyes took over. If not, the cursor was off by that distance.
+
+**Change (9072ca2, approved by Fatih: "evet onaylıyorum, ince ayarı ekle"):** this
+replaces the issue's "when the head moves, the cursor glides back to the head".
+- A clear, steady look puts the cursor at the gaze point. Small head movements then
+  adjust it from there. The eyes act again only on a clear new look.
+- A large head turn (160–450 px of travel) removes the offset in step with the turn.
+- The gaze error at gesture clicks corrects later looks nearby (memory only), and is
+  logged in pixels. This gives a first real accuracy measure.
+- Head scrolling no longer loses the cursor's place. Recentring returns to the nose.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1145 passed,
+  16 failed (the same SVR tests, `sklearn` missing). `uvx ruff check .`,
+  `uvx ruff format --check .` and `git diff --check` passed.
+- Simulation with random targets, gaze error 60 or 120 px, gaze noise 25–60 px per
+  axis: looks were detected in at least 24 of 25 trials. With 60 px noise the cursor
+  first moved by itself 0.8–1.5 times per 20 s. Averaging the remembered look
+  over 10 samples reduced this to at most 0.07. This is synthetic, not evidence of
+  real accuracy.
+
+**Pending:** Fatih's live check. Small targets still need the head: the gaze point
+alone stays tens of pixels off.

@@ -159,14 +159,15 @@ class DesktopStats:
             )
             assist = getattr(desktop, "eye_assist", None)
             if assist is not None:
-                switches, samples, eye_samples, gaze = assist.counts()
+                looks, samples, offset_samples, gaze = assist.counts()
                 logger.info(
-                    "eye assist %.0fs gaze=%d (%.1f fps) eye_mode=%.0f%% switches=%d",
+                    "eye assist %.0fs gaze=%d (%.1f fps) looks=%d offset=%.0f%% corrections=%d",
                     now - self.since,
                     gaze,
                     gaze / max(1e-6, now - self.since),
-                    100 * eye_samples / max(1, samples),
-                    switches,
+                    looks,
+                    100 * offset_samples / max(1, samples),
+                    len(assist.corrections),
                 )
             self.reset(now)
 
@@ -458,6 +459,11 @@ class MacOSDesktop:
         ):
             # A gesture click supersedes the pending dwell click.
             self.toolbar.cancel_mode()
+        assist = getattr(self, "eye_assist", None)
+        if assist is not None and point is not None and action in ("left", "right", "double"):
+            error = assist.clicked(point)
+            if error is not None:
+                logger.info("gaze error at click %.0f px, corrected %.0f px", *error)
         if action in ("left", "right"):
             self.toolbar.click(action, point)
         elif action == "double":
@@ -480,7 +486,7 @@ class MacOSDesktop:
         self.toolbar.show_hint(f"{label} → {ACTION_LABELS[action]}")
 
     def with_eyes(self, stamp, head):
-        """Issue #179: let the eyes move the cursor while the head is still.
+        """Issue #179: the eyes bring the cursor near, small head movements place it.
 
         Without the setting (or an eye calibration) this returns ``head`` untouched.
         """
@@ -491,6 +497,10 @@ class MacOSDesktop:
             return head
         if getattr(self, "eye_assist", None) is None:
             self.eye_assist = HeadEyePointer(self.size)
+        recentres = getattr(self.api, "_recentre_count", 0)
+        if recentres != getattr(self, "seen_recentres", recentres):
+            self.eye_assist.reset()  # the centre the user asked for is the head point
+        self.seen_recentres = recentres
         x, y, width, height = self.viewport
         toolbar = self.toolbar
         return self.eye_assist.update(

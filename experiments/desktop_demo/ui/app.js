@@ -127,7 +127,7 @@ function renderEyeAssist(s){
   $('eyeBadge').hidden=!badge;
   if(s.model_name==='head'){
     const ready=!on?'İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.'
-      :s.eye_calibrated?'Başını hareket ettirince imleç burnunu, başını sabit tutunca gözlerini izler. Masaüstünde komutlar ekranın sağ kenarında.'
+      :s.eye_calibrated?'Hedefe bak, imleç yaklaşsın. Sonra başını az oynatarak tam yerine getir. Masaüstünde komutlar ekranın sağ kenarında.'
       :'Göz turu tamamlanmadı. İmleç yalnız baş hareketlerinle çalışır. Göz kontrolü için kalibrasyonu yenile.';
     if($('readyCopy').textContent!==ready)$('readyCopy').textContent=ready;
   }

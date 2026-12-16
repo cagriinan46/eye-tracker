@@ -1,4 +1,4 @@
-"""Issue #179: the eyes move a resting head cursor. No camera, model or GUI."""
+"""Issue #179: eyes bring the head cursor near, the head places it. No camera or GUI."""
 
 import socket
 import threading
@@ -9,7 +9,13 @@ import numpy as np
 import pytest
 
 from experiments.desktop_demo import preferences
-from experiments.desktop_demo.eye_assist import MOVE_PX, RETURN_SECONDS, HeadEyePointer
+from experiments.desktop_demo.eye_assist import (
+    CLICK_ERROR_PX,
+    FINE_PX,
+    LOOK_PX,
+    TURN_PX,
+    HeadEyePointer,
+)
 from experiments.desktop_demo.protocol import Session
 from experiments.desktop_demo.runtime import DesktopAPI
 from experiments.unigaze import eye_stream
@@ -37,12 +43,27 @@ class Rig:
         return out
 
 
-def resting(head=(700.0, 400.0), gaze=(820.0, 340.0)):
-    """A head at rest while looking at the cursor, with a constant gaze error."""
+HEAD = (700.0, 400.0)
+TARGET = (1200.0, 700.0)
+
+
+def looked(head=HEAD, gaze=TARGET):
+    """The eyes have brought the cursor to ``gaze`` while the head rests at ``head``."""
     rig = Rig()
-    rig.run(1.2, head, gaze)
-    assert rig.pointer.mode == "eye"
+    rig.run(0.6, head, head)
+    assert rig.pointer.offset is None
+    assert rig.run(1.0, head, gaze)[-1] == pytest.approx(gaze)
     return rig
+
+
+def turn(rig, start, end, seconds=1.0, gaze=None):
+    path = []
+    steps = round(seconds / STEP)
+    for i in range(1, steps + 1):
+        part = i / steps
+        head = tuple(a + part * (b - a) for a, b in zip(start, end, strict=True))
+        path += rig.run(STEP, head, gaze)
+    return path
 
 
 def test_a_moving_head_drives_the_cursor_exactly_as_before() -> None:
@@ -50,92 +71,153 @@ def test_a_moving_head_drives_the_cursor_exactly_as_before() -> None:
     for i in range(60):
         head = (200.0 + 15 * i, 300.0)
         assert rig.run(STEP, head, (900.0, 100.0)) == [head]
-    assert rig.pointer.mode == "head" and rig.pointer.switches == 0
+    assert rig.pointer.offset is None and rig.pointer.looks == 0
 
 
-def test_the_eyes_take_over_without_a_jump_despite_a_gaze_error() -> None:
+def test_a_clear_look_brings_the_cursor_to_the_gaze_point_once() -> None:
+    rig = looked()
+    assert rig.pointer.looks == 1
+    noisy = rig.run(0.3, HEAD, (1240.0, 660.0)) + rig.run(0.5, HEAD, (1150.0, 730.0))
+    assert set(noisy) == {TARGET}  # gaze noise never shakes the cursor
+
+
+def test_small_head_movements_adjust_from_there_and_stay() -> None:
+    rig = looked()
+    moved = (HEAD[0] + 70, HEAD[1] - 40)
+    assert turn(rig, HEAD, moved, 0.8, TARGET)[-1] == pytest.approx((1270.0, 660.0))
+    # The cursor neither returns to the nose nor to the gaze point.
+    assert rig.run(5.0, moved, TARGET)[-1] == pytest.approx((1270.0, 660.0))
+    assert rig.pointer.looks == 1
+
+
+def test_a_wrong_gaze_estimate_never_fights_the_adjustment() -> None:
+    rig = looked()  # the real target is 200 px left of where the model says
+    place = HEAD
+    for _ in range(4):
+        new = (place[0] - 50, place[1])
+        turn(rig, place, new, 0.4, TARGET)
+        rig.run(0.6, new, TARGET)
+        place = new
+    assert rig.run(3.0, place, TARGET)[-1] == pytest.approx((1000.0, 700.0))
+
+
+def test_a_new_look_moves_on_after_an_adjustment() -> None:
+    rig = looked()
+    turn(rig, HEAD, (740.0, 400.0), 0.5, TARGET)
+    assert rig.run(1.2, (740.0, 400.0), (300.0, 200.0))[-1] == pytest.approx((300.0, 200.0))
+
+
+def test_a_look_near_the_cursor_is_left_to_the_head() -> None:
+    rig = looked()
+    near = (TARGET[0] - 0.8 * LOOK_PX, TARGET[1])
+    assert set(rig.run(2.0, HEAD, near)) == {TARGET}
+
+
+def test_a_glance_without_a_steady_gaze_moves_nothing() -> None:
     rig = Rig()
-    assert set(rig.run(1.2, (700.0, 400.0), (820.0, 340.0))) == {(700.0, 400.0)}
-    assert rig.pointer.mode == "eye"
-    # Looking 300 px to the right moves the cursor by 300 px, not to the raw gaze.
-    moved = rig.run(0.6, (700.0, 400.0), (1120.0, 340.0))
-    assert moved[-1] == pytest.approx((1000.0, 400.0))
+    for i in range(12):
+        assert set(rig.run(3 * STEP, HEAD, (100.0 + 900 * (i % 2), 300.0))) == {HEAD}
 
 
-def test_the_eye_cursor_stays_on_the_screen() -> None:
-    rig = resting()
-    assert rig.run(0.6, (700.0, 400.0), (3000.0, -900.0))[-1] == (SIZE[0] - 1, 0.0)
+def test_the_eyes_do_not_interfere_while_the_head_is_moving() -> None:
+    rig = looked()
+    path = turn(rig, HEAD, (HEAD[0] + 0.9 * FINE_PX, HEAD[1]), 0.5, (200.0, 100.0))
+    assert rig.pointer.looks == 1
+    assert path[-1][0] == pytest.approx(TARGET[0] + 0.9 * FINE_PX)
 
 
-def test_small_head_noise_and_slow_drift_keep_the_eyes_in_control() -> None:
-    rig = resting()
-    for i in range(200):  # 100 px of posture drift over 10 s, with jitter
-        rig.run(STEP, (700.0 + i * 0.5 + (6 if i % 2 else -6), 400.0), (820.0, 340.0))
-    assert rig.pointer.mode == "eye"
+def test_a_large_turn_ends_at_the_head_point_without_a_jump() -> None:
+    rig = looked(head=(300.0, 400.0), gaze=(900.0, 500.0))
+    end = (300.0 + TURN_PX + 150, 400.0)
+    path = turn(rig, (300.0, 400.0), end, 1.0, end)
+    assert path[-1] == end and rig.pointer.offset is None
+    head_step = (TURN_PX + 150) * STEP
+    steps = [np.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(path, path[1:], strict=False)]
+    assert max(steps) < 4 * head_step
 
 
-def test_a_head_movement_glides_back_to_the_head_point() -> None:
-    rig = resting()
-    last = rig.run(0.6, (700.0, 400.0), (1120.0, 340.0))[-1]
-    target = (700.0 + MOVE_PX + 40, 400.0)
-    path = rig.run(0.7, target, (1120.0, 340.0))
-    assert path[0] == pytest.approx(last)
-    steps = [abs(b[0] - a[0]) for a, b in zip([last, *path], path, strict=False)]
-    assert max(steps) < 0.35 * abs(last[0] - target[0])  # no jump on the way
-    assert path[-1] == target and RETURN_SECONDS < 0.7
+def test_stopping_half_way_does_not_pull_the_cursor() -> None:
+    rig = looked(head=(300.0, 400.0), gaze=(900.0, 500.0))
+    stop = (300.0 + 0.6 * TURN_PX, 400.0)
+    last = turn(rig, (300.0, 400.0), stop, 0.6, None)[-1]
+    rest = rig.run(3.0, stop, None)
+    # The head travel is a median of three samples, so two samples may still settle.
+    assert dist_px(rest[2], last) < 100
+    assert len(set(rest[2:])) == 1
 
 
-def test_a_wink_neither_moves_the_cursor_nor_returns_it_to_the_head() -> None:
-    rig = resting()
-    before = rig.pointer.output
-    # The closure shifts both the nose and the gaze reading.
-    during = rig.run(0.5, (700.0 + MOVE_PX + 30, 400.0), (300.0, 800.0), held=True)
-    assert set(during) == {before}
-    after = rig.run(0.6, (700.0, 400.0), (820.0, 340.0))
-    assert all(point == pytest.approx(before) for point in after)
-    assert rig.pointer.mode == "eye"
+def dist_px(a, b):
+    return float(np.hypot(a[0] - b[0], a[1] - b[1]))
+
+
+def test_the_cursor_leaves_the_screen_edge_at_once() -> None:
+    rig = Rig()
+    rig.run(0.6, HEAD, HEAD)
+    assert rig.run(1.0, HEAD, (1800.0, 700.0))[-1] == (SIZE[0] - 1, 700.0)
+    turn(rig, HEAD, (780.0, 400.0), 0.4, None)  # pushing against the edge
+    back = turn(rig, (780.0, 400.0), (740.0, 400.0), 0.4, None)[-1]
+    assert back[0] == pytest.approx(SIZE[0] - 41)
+
+
+def test_a_wink_or_smile_does_not_move_the_cursor() -> None:
+    rig = looked()
+    during = rig.run(0.5, (HEAD[0] + 120, HEAD[1]), (300.0, 800.0), held=True)
+    after = rig.run(0.8, HEAD, TARGET)
+    assert set(during) == {TARGET} and all(p == pytest.approx(TARGET) for p in after)
 
 
 def test_closed_eyes_are_not_a_lost_face() -> None:
-    rig = resting()
+    rig = looked()
     assert set(rig.run(0.9, None, None, held=True)) == {None}
-    assert rig.run(STEP, (700.0, 400.0), (820.0, 340.0)) == [(700.0, 400.0)]
-    assert rig.pointer.mode == "eye"
+    assert rig.run(0.5, HEAD, TARGET)[-1] == pytest.approx(TARGET)
     rig.run(0.9, None, None)  # the face left the picture
     assert rig.run(STEP, (900.0, 500.0))[0] == (900.0, 500.0)
-    assert rig.pointer.mode == "head"
 
 
-def test_looking_down_does_not_freeze_the_cursor_for_good() -> None:
-    rig = resting()
-    moved = rig.run(3.0, (700.0, 400.0), (820.0, 640.0), held=True)  # lids read as closed
-    assert moved[0] == (700.0, 400.0) and moved[-1] == pytest.approx((700.0, 700.0))
+def test_looking_down_does_not_block_the_eyes_for_good() -> None:
+    rig = looked()
+    down = (1200.0, 890.0)
+    assert rig.run(4.0, HEAD, down, held=True)[-1] == pytest.approx(down)
 
 
-def test_without_gaze_the_head_takes_over_again() -> None:
-    rig = resting()
-    rig.run(0.6, (700.0, 400.0), (1120.0, 340.0))
-    assert rig.run(2.0, (700.0, 400.0), None)[-1] == (700.0, 400.0)
-    assert rig.pointer.mode == "head"
+def test_without_gaze_the_head_still_moves_the_cursor() -> None:
+    rig = looked()
+    rig.run(3.0, HEAD, None)
+    assert turn(rig, HEAD, (650.0, 400.0), 0.5)[-1] == pytest.approx((1150.0, 700.0))
 
 
-def test_a_glance_around_is_not_used_as_the_reference() -> None:
-    rig = Rig()
-    for i in range(12):
-        rig.run(3 * STEP, (700.0, 400.0), (100.0 + 900 * (i % 2), 300.0))
-    assert rig.pointer.mode == "head"
-
-
-def test_head_scrolling_sees_the_head_only() -> None:
-    rig = resting()
-    rig.run(0.6, (700.0, 400.0), (820.0, 700.0))
-    assert set(rig.run(2.0, (700.0, 420.0), (820.0, 100.0), head_only=True)) == {(700.0, 420.0)}
+def test_head_scrolling_sees_the_head_only_and_leaves_the_cursor_in_place() -> None:
+    rig = looked()
+    tilted = (700.0, 520.0)
+    assert set(rig.run(2.0, tilted, (820.0, 100.0), head_only=True)) == {tilted}
+    assert rig.run(0.3, tilted, None)[-1] == pytest.approx(TARGET)
 
 
 def test_a_repeated_head_sample_changes_nothing() -> None:
-    rig = resting()
+    rig = looked()
     stamp = rig.pointer.stamp
     assert rig.pointer.update(stamp, (0.0, 0.0)) == rig.pointer.output
+
+
+def test_clicks_correct_later_looks_nearby() -> None:
+    rig = looked()
+    turn(rig, HEAD, (760.0, 400.0), 0.5, TARGET)  # the real target is 60 px to the right
+    rig.run(0.5, (760.0, 400.0), TARGET)
+    before, corrected = rig.pointer.clicked((1260.0, 700.0))
+    assert before == corrected == pytest.approx(60.0)
+    for _ in range(3):
+        before, corrected = rig.pointer.clicked((1260.0, 700.0))
+    assert before == pytest.approx(60.0) and corrected < 20
+    assert rig.pointer.corrected(TARGET)[0] > TARGET[0] + 40
+    assert dist_px(rig.pointer.corrected((100.0, 100.0)), (100.0, 100.0)) < 5  # far away
+
+
+def test_a_click_while_looking_elsewhere_teaches_nothing() -> None:
+    rig = looked()
+    before, _ = rig.pointer.clicked((TARGET[0] + CLICK_ERROR_PX + 50, TARGET[1]))
+    assert before > CLICK_ERROR_PX and not rig.pointer.corrections
+    rig.run(3.0, HEAD, None)
+    assert rig.pointer.clicked(TARGET) is None  # no recent gaze
 
 
 # --- the gaze process ---------------------------------------------------------------
@@ -442,13 +524,21 @@ def test_the_desktop_returns_the_head_point_untouched_without_eye_control() -> N
     desktop.toolbar = SimpleNamespace(
         face_holding=False, head_scroll=None, head_scroll_pending=False
     )
-    head = (700.0, 400.0)
-    assert desktop.with_eyes(1.0, head) is head and desktop.eye_assist is None
-    for i in range(30):
-        points["value"] = [(1.0 + i * STEP, (0.5, 0.5))]
-        assert desktop.with_eyes(1.0 + i * STEP, head) == head
-    assert desktop.eye_assist.mode == "eye"
+    assert desktop.with_eyes(1.0, HEAD) is HEAD and desktop.eye_assist is None
+
+    def feed(start, gaze):
+        for i in range(30):
+            points["value"] = [(start + i * STEP, gaze)]
+            result = desktop.with_eyes(start + i * STEP, HEAD)
+        return result
+
+    assert feed(1.0, (0.8, 0.8)) == pytest.approx((1200.0, 720.0))
     desktop.toolbar.head_scroll = 300.0
-    assert desktop.with_eyes(3.0, (700.0, 450.0)) == (700.0, 450.0)
+    assert desktop.with_eyes(2.6, (700.0, 450.0)) == (700.0, 450.0)
+    desktop.toolbar.head_scroll = None
+    assert feed(2.65, (0.8, 0.8)) == pytest.approx((1200.0, 720.0))
+    desktop.api._recentre_count = 1  # recentring always ends at the head point
+    points["value"] = []
+    assert desktop.with_eyes(4.2, HEAD) == HEAD
     points["value"] = None  # switched off in Settings
-    assert desktop.with_eyes(3.1, head) is head and desktop.eye_assist is None
+    assert desktop.with_eyes(4.25, HEAD) is HEAD and desktop.eye_assist is None

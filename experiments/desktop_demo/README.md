@@ -684,16 +684,21 @@ Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head
 - **Calibration:** after the nose round, the same 13 points are shown again. Keep
   the head still and look with the eyes only. Esc skips this round and keeps the
   head calibration.
-- **Desktop control** (`eye_assist.py`): the cursor is the head point while the head
-  moves. After 0.4 s of rest it continues from where it is and follows the *change*
-  in gaze, so the gaze model's constant error cancels. A head movement beyond
-  80 px glides it back to the head point in 0.35 s.
+- **Desktop control** (`eye_assist.py`): the cursor is always the head point plus an
+  offset. A clear, steady look (150 px away from the last look and from the cursor,
+  head at rest for 0.4 s) puts the cursor at the gaze point. Small head movements
+  then adjust it from there, one to one, and the eyes stay out until they clearly
+  look somewhere else. A large head turn (160 to 450 px of travel) removes the
+  offset in step with the turn, so the cursor ends at the nose point.
+- **Clicks teach:** a gesture click shows where the user was really looking. The
+  gaze error at recent clicks (at most 160 px) corrects later looks nearby. This
+  stays in memory and is lost when desktop control ends.
 - Closures and face gestures hold the cursor (at most 1.5 s, because looking down
-  can also read as closed lids). Head scrolling, recentring, the 12 practice tasks
-  and the in-app keyboard use the head only. Without gaze for 1 s, or if the model
-  fails, the head keeps control.
-- The diagnostics log adds an `eye assist` line (gaze rate, share of time in eye
-  mode, switches) only while the setting is in use.
+  can also read as closed lids). Recentring and a tracking gap over 0.6 s return to
+  the nose point. Head scrolling, the 12 practice tasks and the in-app keyboard use
+  the head only. Without gaze, the head keeps moving the cursor.
+- The diagnostics log adds, only while the setting is in use, an `eye assist` line
+  (gaze rate, looks, share of time with an offset) and the gaze error at each click.
 
 All constants are development values, not validated thresholds. The 640×480 frame is
 cropped from the 1080p head stream, and the camera intrinsics are another camera's,

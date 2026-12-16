@@ -2986,3 +2986,44 @@ had assumed the opposite sign. Fixed, and the tests now use the real sign.
 
 **Pending:** Fatih's live check. The nose pointer itself is still the nose-tip position
 in the image, which also moves when the user shifts in the seat. That was not changed.
+
+## 2026-12-16 — Issue #179: third live run; gaze stopped when the face left the centre
+
+**Live (Fatih, third version e5f57f1, 15:01–15:04):** after "Kafa ortala" it felt as if
+eye control was lost.
+
+**Log of that run:**
+- Until 15:02:59 gaze ran at about 5–11 fps. From 15:03:00 it was 0 in most 5 s windows,
+  while the head stayed at 30 fps and 100 % valid. The gaze process was still alive.
+- The gaze loss came first. About 30 s later the cursor offset went to 0, which fits
+  "Kafa ortala" or a large head turn. Recentring was not logged. Without gaze, no new
+  look could bring the cursor back to the eyes.
+- Turned-head error at left-out calibration points: 0.121 of the window with the gaze
+  ray, 0.148 with the first version's angles, 0.125 with head angles added (so they were
+  not used). 11 of 13 nose-round points had gaze data.
+- Gaze error at 6 clicks with gaze: 538, 120, 51, 85, 22, 118 px (median 102), corrected
+  median 84. Too few clicks to compare with the earlier run (median 125 at 9 clicks).
+
+**Cause (most likely; that log has no reason field):** the gaze process searched the
+face again in a fixed centre crop scaled to 640x480, and needed two further face models
+to agree. With the real models on the bundled portrait, the old path gave gaze at only 6
+of 24 face positions and sizes.
+
+**Change (154f4be):**
+- `eye_extractor.py`: the picture follows the face found by the head pointer and the
+  camera matrix follows the picture. The two extra face models are no longer used here.
+- `geometry.py`: `prepare_frame` and `normalize_frame` take an optional camera. The
+  default is unchanged, so the UniGaze mode and the experiments behave as before.
+- The log now has the outcome of every gaze frame and a line for each recentring.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 1162 passed, 16
+  failed (the same SVR tests). Ruff check, format check and `git diff --check` passed.
+- Same portrait, real models: gaze at 24 of 24 positions; close to the old values where
+  both worked. This shows availability, not accuracy.
+- Real head tracker and gaze process together, no camera, face moving: gaze on every
+  processed frame at all 5 places where the head was tracked, 7.8–15.0 fps. At the other
+  4 places (top, bottom, far and the last return) the head tracker itself lost the small
+  portrait, so they say nothing about gaze.
+
+**Pending:** Fatih's live check, then Fatih's review and merge.

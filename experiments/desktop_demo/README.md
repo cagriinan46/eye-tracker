@@ -684,6 +684,13 @@ Settings → İmleç → **"Baş sabitken gözle kontrol"** (`eye_assist`), head
 - **Calibration:** after the nose round, the same 13 points are shown again. Keep
   the head still and look with the eyes only. Esc skips this round and keeps the
   head calibration.
+- **Head movement** (`gaze_geometry.py`, `eye_mapping.py`): the mapping uses where the
+  gaze ray meets the camera plane, not the gaze angles alone, so moving in the seat
+  does not shift the point by itself. Gaze is also recorded in the nose round, where
+  the head turns and the eyes look at the dot. Both rounds are fitted together. Head
+  angles are added only if they lower the error at left-out points. The log line
+  `eye calibration` gives the turned-head error of the new mapping (`ray`,
+  `ray_head`) and of the first version (`angles`), as a share of the window.
 - **Desktop control** (`eye_assist.py`): the cursor is always the head point plus an
   offset. A clear, steady look (150 px away from the last look and from the cursor,
   head at rest for 0.4 s) puts the cursor at the gaze point. Small head movements

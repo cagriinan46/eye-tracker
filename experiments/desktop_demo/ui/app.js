@@ -126,6 +126,10 @@ function renderEyeAssist(s){
   if($('eyeBadge').textContent!==badge)$('eyeBadge').textContent=badge;
   $('eyeBadge').hidden=!badge;
   if(s.model_name==='head'){
+    const step=on?'Önce noktayı burnunla göster ve ona bak. Sonraki turda başını sabit tut, yalnız gözlerinle bak.'
+      :'Beliren noktayı burnunla göster. Nokta değişene kadar başını sabit tut.';
+    const copy=document.querySelector('#stepCalibration p');
+    if(copy.textContent!==step)copy.textContent=step;
     const ready=!on?'İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.'
       :s.eye_calibrated?'Hedefe bak, imleç yaklaşsın. Sonra başını az oynatarak tam yerine getir. Masaüstünde komutlar ekranın sağ kenarında.'
       :'Göz turu tamamlanmadı. İmleç yalnız baş hareketlerinle çalışır. Göz kontrolü için kalibrasyonu yenile.';

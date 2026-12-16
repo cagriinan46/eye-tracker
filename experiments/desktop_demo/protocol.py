@@ -9,6 +9,7 @@ from eye_tracker.intent.region_dwell import RegionDwell
 from eye_tracker.intent.region_magnet import RegionMagnet
 
 from .desktop_gaze_filter import DesktopGazeFilter
+from .eye_mapping import FEATURES as EYE_FEATURES
 from .keyboard import KEY_IDS, Keyboard
 
 DWELL_SECONDS = 1.2
@@ -437,7 +438,8 @@ class Session:
             accepted = False
             if elapsed >= settle and (not timed or elapsed < 7.5) and features is not None:
                 a = np.asarray(features, dtype=np.float32)
-                if a.shape == (self.feature_count,) and np.isfinite(a).all():
+                count = self.feature_count if self.calibration_stage == "head" else EYE_FEATURES
+                if a.shape == (count,) and np.isfinite(a).all():
                     accepted = True
                     self.samples.append(a.copy())
                     if self.calibration_sample_start is None:

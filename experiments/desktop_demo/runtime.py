@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import queue
 import sys
 import threading
@@ -10,12 +11,12 @@ from collections import deque
 from pathlib import Path
 from uuid import uuid4
 
-from experiments.unigaze.mapping import Ridge
-
 from . import perf, preferences
+from .eye_mapping import EyeMapping
 from .keyboard import Suggester
 from .protocol import Session
 
+logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 
 # Head mode drives the cursor with the nose tip (Fatih's decision, 2026-12-01,
@@ -83,6 +84,7 @@ class DesktopAPI:
         self._eye_status, self._eye_error = "off", None
         self._eye_mapping = None
         self._eye_points = deque(maxlen=32)
+        self._nose_round_eyes = {}  # gaze features while the nose points at each dot
 
     def _keyboard_suggester(self):
         with self._lock:
@@ -163,7 +165,9 @@ class DesktopAPI:
         s = self._session
         if not self._eye_wanted():
             return "off"
-        if s.calibrating_eyes or (self._desktop_active and s.calibrated and s.eye_calibrated):
+        if s.phase in ("calibration", "calibration_retry") or (
+            self._desktop_active and s.calibrated and s.eye_calibrated
+        ):
             return "run"
         return "idle"
 
@@ -201,16 +205,24 @@ class DesktopAPI:
                 if s.token != token or s.phase != "calibration":
                     break
                 s.sample(stamp, features, None)
+            elif s.phase == "calibration":
+                # The nose round: the eyes look at the dot too, with a turned head.
+                if features is not None and s.onset is not None and stamp - s.onset >= 1.0:
+                    self._nose_round_eyes.setdefault(tuple(s.point), []).append(features)
             elif self._desktop_active and s.eye_calibrated and features is not None:
                 point = self._eye_mapping.predict(features)
                 self._eye_points.append((stamp, (float(point[0]), float(point[1]))))
 
     def _fit_eyes(self, x, y):
-        self._eye_mapping = Ridge(standardize=True).fit(x, y)
-        predicted = [self._eye_mapping.predict(row) for row in x]
-        self._meta["eye_training_fit_normalized"] = sum(
-            float(((p - t) ** 2).sum() ** 0.5) for p, t in zip(predicted, y, strict=True)
-        ) / len(y)
+        self._eye_mapping = EyeMapping().fit(x, y, self._nose_round_eyes)
+        self._meta["eye_calibration"] = self._eye_mapping.report
+        logger.info(
+            "eye calibration %s",
+            " ".join(
+                f"{key}={value:.3f}" if isinstance(value, float) else f"{key}={value}"
+                for key, value in self._eye_mapping.report.items()
+            ),
+        )
 
     def gesture_settings(self):
         return {
@@ -420,8 +432,9 @@ class DesktopAPI:
                     self._signal_counts = {}
                     self._eligibility_counts = {}
                     self._meta.pop("training_fit_normalized", None)
-                    self._meta.pop("eye_training_fit_normalized", None)
+                    self._meta.pop("eye_calibration", None)
                     self._eye_mapping = None
+                    self._nose_round_eyes = {}
                     self._eye_points.clear()
                     self._last_raw_point = self._filter_history_ms = None
                     self._reset_filter = True

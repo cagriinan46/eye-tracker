@@ -16,10 +16,13 @@ from experiments.desktop_demo.eye_assist import (
     TURN_PX,
     HeadEyePointer,
 )
-from experiments.desktop_demo.protocol import Session
+from experiments.desktop_demo.eye_mapping import EyeMapping
+from experiments.desktop_demo.protocol import UNIGAZE_POINTS, Session
 from experiments.desktop_demo.runtime import DesktopAPI
 from experiments.unigaze import eye_stream
 from experiments.unigaze.desktop_worker import HeadEngine
+from experiments.unigaze.gaze_geometry import gaze_features
+from experiments.unigaze.mapping import Ridge
 from experiments.unigaze.wire import receive, send
 
 SIZE = (1500.0, 900.0)
@@ -359,6 +362,112 @@ def test_head_engine_creates_the_gaze_process_only_when_switched_on(monkeypatch)
     assert created[0].closed and engine.eyes is None
 
 
+# --- gaze that survives head movement -------------------------------------------------
+
+
+def observe(target, position, turn, bias=0.0):
+    """Ideal UniGaze row: the eyes at ``position`` (mm) look at ``target`` on the screen.
+
+    ``bias``: the model's error grows with the head turn, as real models' errors do.
+    """
+    screen = np.array([(0.5 - target[0]) * 330, 20 + target[1] * 210, 0.0])
+    ray = screen - position
+    ray = ray + np.linalg.norm(ray) * bias * np.array([turn[0], turn[1], 0.0])
+    ray = -ray / np.linalg.norm(ray)  # UniGaze's sign: away from the camera
+    angles = [np.arcsin(ray[1]), np.arctan2(ray[0], ray[2])]
+    return gaze_features(
+        dict(
+            unigaze_face_center=list(position),
+            unigaze_vector=list(ray),
+            unigaze_angles=angles,
+            unigaze_head_rotation=[turn[1], turn[0], 0.0],
+        )
+    )
+
+
+SEAT = np.array([0.0, 60.0, 550.0])
+
+
+def rounds(bias, rng):
+    def noisy(values):
+        return [v + rng.normal(0, s) for v, s in zip(values, (2, 2, 0.01, 0.01, 0, 0), strict=True)]
+
+    def turned(p):  # pointing the nose at a dot turns the head and shifts the eyes
+        turn = ((0.5 - p[0]) * 0.5, (p[1] - 0.4) * 0.4)
+        return SEAT + [60 * turn[0], 40 * turn[1], 0], turn
+
+    x = [noisy(observe(p, SEAT, (0.0, 0.0), bias)) for p in UNIGAZE_POINTS for _ in range(10)]
+    y = np.repeat(UNIGAZE_POINTS, 10, axis=0)
+    nose = {p: [noisy(observe(p, *turned(p), bias)) for _ in range(9)] for p in UNIGAZE_POINTS}
+    return x, y, nose
+
+
+def test_a_moved_and_turned_head_keeps_the_gaze_point() -> None:
+    x, y, nose = rounds(0.4, np.random.default_rng(3))
+    mapping = EyeMapping().fit(x, y, nose)
+    old = Ridge(standardize=True).fit(np.array(x)[:, 4:], y)
+    new_error, old_error = [], []
+    for target in [(0.2, 0.3), (0.5, 0.5), (0.8, 0.7), (0.35, 0.8)]:
+        for shift in ([60, 0, 0], [-60, 20, 0], [0, 0, 70]):  # mm: the user moved in the seat
+            for turn in ((0.15, 0.05), (-0.15, -0.05)):
+                features = observe(target, SEAT + shift, turn, 0.4)
+                new_error.append(np.linalg.norm(mapping.predict(features) - target))
+                old_error.append(np.linalg.norm(old.predict(features[4:]) - target))
+    assert np.mean(new_error) < 0.03
+    assert np.mean(old_error) > 5 * np.mean(new_error)  # what the first version did
+    report = mapping.report
+    assert report["nose_round_points"] == 13 and report["nose_round_points_dropped"] == 0
+    assert report["uses_head_angles"]
+    assert report["turned_head_ray_head"] < report["turned_head_ray"]
+    assert report["turned_head_ray_head"] < report["turned_head_angles"]
+
+
+def test_head_angles_are_used_only_when_they_help() -> None:
+    rng = np.random.default_rng(6)
+    x, y, nose = rounds(0.0, rng)  # no pose error to learn, and useless head angles
+    for rows in (x, *nose.values()):
+        for row in rows:
+            row[2:4] = rng.normal(0, 0.2, 2)
+    report = EyeMapping().fit(x, y, nose).report
+    assert report["uses_head_angles"] == (
+        report["turned_head_ray_head"] < report["turned_head_ray"]
+    )
+
+
+def test_unusable_nose_round_data_is_left_out() -> None:
+    x, y, nose = rounds(0.0, np.random.default_rng(4))
+    nose[UNIGAZE_POINTS[1]] = nose[UNIGAZE_POINTS[5]]  # looked at another corner
+    nose[UNIGAZE_POINTS[2]] = nose[UNIGAZE_POINTS[2]][:2]  # too few gaze samples
+    mapping = EyeMapping().fit(x, y, nose)
+    assert mapping.report["nose_round_points"] == 11
+    assert mapping.report["nose_round_points_dropped"] == 2
+    alone = EyeMapping().fit(x, y, {})  # the ray alone still handles a moved head
+    target = (0.7, 0.4)
+    moved = observe(target, SEAT + [60, 0, 0], (0.1, 0.0))
+    assert np.linalg.norm(alone.predict(moved) - target) < 0.03
+    assert alone.report["nose_round_points"] == 0
+
+
+def test_head_angles_are_not_extrapolated() -> None:
+    mapping = EyeMapping().fit(*rounds(0.4, np.random.default_rng(5)))
+    features = observe((0.5, 0.5), SEAT, (0.0, 0.0))
+    far, edge = list(features), list(features)
+    far[2], edge[2] = 3.0, mapping.high[2]
+    assert mapping.predict(far) == pytest.approx(mapping.predict(edge))
+
+
+def test_impossible_gaze_rays_are_rejected() -> None:
+    row = dict(
+        unigaze_face_center=[0.0, 0.0, 500.0],
+        unigaze_vector=[0.0, 0.0, 1.0],
+        unigaze_angles=[0.0, 0.0],
+        unigaze_head_rotation=[0.0, 0.0, 0.0],
+    )
+    assert gaze_features(row)[:2] == [0.0, 0.0]
+    assert gaze_features(row | {"unigaze_vector": [0.99, 0.0, 0.1]}) is None  # sideways
+    assert gaze_features(row | {"unigaze_face_center": [0.0, 0.0, -5.0]}) is None
+
+
 # --- calibration round and runtime ------------------------------------------------------
 
 
@@ -414,7 +523,9 @@ class HeadModel:
         now = time.monotonic()
         self.eye_results = []
         if self.eye_mode == "run" and self.eye_status == "ready":
-            self.eye_results = [(now, [0.4 * point[0], -0.2 * point[1]])]
+            x, y = 0.4 * point[0], -0.2 * point[1]
+            turn = [0.0, 0.0] if s.calibrating_eyes else [point[0], point[1]]
+            self.eye_results = [(now, [x, y, *turn, y, x])]
         return now, list(point), list(point), None
 
 
@@ -478,6 +589,7 @@ def test_the_eye_round_follows_and_desktop_control_gets_gaze_points(monkeypatch,
     try:
         stages, state = calibrate(api)
         assert stages == ["head", "eye"] and state["eye_calibrated"]
+        assert api._meta["eye_calibration"]["nose_round_points"] == 13
         seen = len(model.modes)
         wait_for(lambda: len(model.modes) > seen + 5)
         assert model.modes[-1] == "idle"  # loaded, but not inferring outside desktop control

@@ -66,7 +66,7 @@ class EyeStream:
         self.stop = threading.Event()
         self.running = threading.Event()
         self.lock = threading.Lock()
-        self.results = deque(maxlen=32)  # (capture time s, two angles or None)
+        self.results = deque(maxlen=32)  # (capture time s, gaze features or None)
         self.thread = threading.Thread(target=self._run, name="eye-assist", daemon=True)
         self.thread.start()
 

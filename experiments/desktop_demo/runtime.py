@@ -265,6 +265,14 @@ class DesktopAPI:
         elif self._session.phase == "ready":
             self._session.transition("preparation")
 
+    def _aac_phrases(self, epoch, phrases=None):
+        with self._lock:
+            if self._closed or epoch != self.profile_epoch:
+                raise ValueError("Etkin profil değişti.")
+            if phrases is not None:
+                self._profiles.update("aac_phrases", phrases)
+            return list(self._profiles.entries[self._profiles.active].get("phrases", []))
+
     def list_microphones(self):
         from subprocess import TimeoutExpired
 

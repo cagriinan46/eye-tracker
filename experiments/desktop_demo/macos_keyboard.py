@@ -472,6 +472,9 @@ class FocusKeyboard:
                 return str(button.identifier())
         return None
 
+    dictation_key = ("dictation", "Dikte", 1.3)
+    enter_key = ("enter", "↵ Enter", 1.6)
+
     def build(self, suggestion_content=None, *, reposition=False):
         self.panel_size = self.size()
         self.panel_position = self.position()
@@ -515,11 +518,11 @@ class FocusKeyboard:
             [
                 ("page", "ABC" if self.symbols else "123", 1.3),
                 ("shift", "⇧", 1),
-                ("dictation", "Dikte", 1.3),
+                self.dictation_key,
                 ("space", "Boşluk", 3.2),
                 ("period", ".", 0.8),
                 ("delete_word", "Kelime sil", 1.6),
-                ("enter", "↵ Enter", 1.6),
+                self.enter_key,
                 ("hide", "Kapat", 1.2),
             ]
         )

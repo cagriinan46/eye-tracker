@@ -604,6 +604,7 @@ def test_open_rail_stays_open_until_closed_or_a_command_is_selected(native_rail)
         "keyboard",
         "dictation",
         "voice",
+        "aac",
         "control",
         "calibrate",
         "recentre",
@@ -1406,3 +1407,128 @@ def test_paused_voice_requires_exit_to_listen_again(native_rail):
     for i in range(16):
         bar.update_rail(3 + i / 10, 3 + i / 10, point, None, True)
     assert calls == ["listen"] and bar.paused
+
+
+@pytest.fixture
+def aac_rail(native_rail, monkeypatch, tmp_path):
+    module = pytest.importorskip("experiments.desktop_demo.macos_aac")
+    api = DesktopAPI(preferences_path=tmp_path / "profiles.json")
+    bar = native_rail
+    bar.phrases = lambda values=None: api._aac_phrases(0, values)
+    bar.keyboard.size = lambda: "small"
+    bar.keyboard.target = None
+    bar.hints = []
+    bar.show_hint = bar.hints.append
+    bar.spoken = []
+    bar.stops = []
+    synth = SimpleNamespace(
+        name="Yelda",
+        ready=True,
+        process=None,
+        start=lambda text: bar.spoken.append(text) or True,
+        playing=lambda: False,
+        stop=lambda: bar.stops.append(True),
+    )
+    monkeypatch.setattr(module, "Speech", lambda: synth)
+    monkeypatch.setattr(module.SentenceKeyboard, "build", lambda *a, **kw: None)
+    return bar
+
+
+@pytest.mark.parametrize("mode", ["head", "eye", "hybrid"])
+def test_aac_dwell_speaks_once_and_owns_desktop(aac_rail, mode):
+    bar = aac_rail
+    bar.control_mode = mode
+    bar.command("aac")
+    bar.command("aac-needs")
+    (ox, oy), _ = bar.last_frame
+    (left, bottom), (w, h) = bar.rects["aac-card-0"]
+    point = ox + left + w / 2, bar.height - oy - bottom - h / 2
+    # The category and first card share a rectangle. Leave it to re-arm dwell.
+    assert bar.tick(0, 0, point, False)
+    assert bar.tick(0.1, 0.1, (1, 1), False)
+    for frame in range(2, 35):
+        assert bar.tick(frame / 10, frame / 10, point, False)
+    assert bar.spoken == ["Su istiyorum"]
+    assert bar.tick(4, 4, (1, 1), False)
+    bar.command("aac-card-0")
+    assert bar.spoken == ["Su istiyorum"]
+    bar.command("aac-stop")
+    assert bar.stops
+    bar.command("aac-home")
+    bar.command("aac-health")
+    bar.command("aac-card-0")
+    assert bar.spoken[-1] == "Yardıma ihtiyacım var"
+    panel = bar.aac
+    bar.command("aac-home")
+    bar.command("aac-close")
+    assert panel.closed and bar.aac is None and not bar.visible
+    panel.speak("geç sonuç")
+    assert len(bar.spoken) == 2
+
+
+def test_aac_custom_card_add_edit_confirm_delete(aac_rail):
+    bar = aac_rail
+    bar.command("aac")
+    bar.command("aac-write")
+    for key in ("ç", "a", "y"):
+        bar.aac.keyboard.press(key)
+    bar.command("aac-speak")
+    assert bar.spoken == ["Çay"] and not bar.phrases()
+    bar.command("aac-save")
+    assert bar.phrases() == ["Çay"]
+    bar.command("aac-edit")
+    bar.command("aac-card-0")
+    bar.aac.keyboard.press("period")
+    bar.command("aac-save")
+    assert bar.phrases() == ["Çay."]
+    bar.command("aac-edit")
+    bar.command("aac-card-0")
+    bar.command("aac-delete")
+    assert bar.phrases() == ["Çay."]
+    bar.command("aac-confirm")
+    assert bar.phrases() == []
+
+
+def test_aac_audio_exclusion_and_missing_voice(aac_rail, monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_aac")
+    bar = aac_rail
+    bar.app_dictating = lambda: True
+    bar.command("aac")
+    assert bar.aac is None
+    bar.app_dictating = lambda: False
+    monkeypatch.setattr(
+        module,
+        "Speech",
+        lambda: SimpleNamespace(name=None, ready=True, process=None, stop=lambda: None),
+    )
+    bar.command("aac")
+    assert "Türkçe ses bulunamadı" in bar.status.stringValue()
+    for key in ("voice", "dictation", "left", "drag"):
+        bar.command(key)
+    assert not bar.voice and not bar.dictation.busy and bar.active_mode is None
+    bar.command("aac-daily")
+    bar.command("aac-card-0")
+    assert bar.hints[-1] == module.MISSING and not bar.spoken
+
+
+def test_aac_desktop_teardown_stops_audio_and_blocks_pointer_actions(aac_rail, monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_toolbar")
+    bar = aac_rail
+    bar.command("aac")
+    bar.command("aac-daily")
+    bar.command("aac-card-0")
+    assert bar.spoken == ["Evet"]
+    monkeypatch.setattr(
+        module.Quartz, "CGEventCreateMouseEvent", lambda *args: pytest.fail("OS mouse event")
+    )
+    bar.click("left", (100, 100))
+    bar.begin_drag((100, 100))
+    assert bar.drag_up is None
+    panel = bar.aac
+    bar.keyboard.dispose = lambda: None
+    for surface in (bar.reticle, bar.hint, bar.rail, bar.panel):
+        surface.close = lambda: None
+    bar.close()
+    assert panel.closed and bar.stops and bar.aac is None
+    panel.speak("Hayır")
+    assert bar.spoken == ["Evet"]

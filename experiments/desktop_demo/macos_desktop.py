@@ -276,6 +276,7 @@ class MacOSDesktop:
             theme=theme,
         )
         head = getattr(self.api, "supports_recentre", lambda: False)()
+        epoch = self.api.profile_epoch
         self.toolbar = Toolbar(
             self.size,
             lambda: self.native_page("calibration"),
@@ -292,6 +293,8 @@ class MacOSDesktop:
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
             wake_web=self.wake_web,
             microphone=lambda: self.api_pref("microphone", ""),
+            phrases=lambda values=None: self.api._aac_phrases(epoch, values),
+            app_dictating=lambda: self.api._dictation is not None and self.api._dictation.busy,
         )
         self.control_epoch = self.api.control_epoch
         self.awaiting_cursor = self.api._model_name == "head"
@@ -642,9 +645,16 @@ class MacOSDesktop:
             self.smile_point = self.wink_point = None
             self.toolbar.release_drag()
             self.toolbar.tick(stamp, now, None, False, self.last_cursor)
-            self.toolbar.desktop_gaze(stamp, None, False, False, None)
+            if not getattr(self.toolbar, "aac", None):
+                self.toolbar.desktop_gaze(stamp, None, False, False, None)
             return
-        self.eye_gestures(rest[0] if rest else None)
+        if getattr(self.toolbar, "aac", None):
+            self.api.drain_eye_samples()
+            self.gestures.reset()
+            self.smile_point = self.wink_point = self.hold_started = None
+            self.toolbar.face_holding = False
+        else:
+            self.eye_gestures(rest[0] if rest else None)
         if was_dragging and self.toolbar.drag_up is None:
             return
         if self.toolbar.drag_up is not None:

@@ -21,6 +21,7 @@ from .confirmation import Confirmation
 from .desktop_gaze_filter import HeldDirection
 from .dictation import Dictation
 from .eye_gestures import scroll_step
+from .macos_aac import CommunicationPanel
 from .macos_keyboard import CHROMIUM_BROWSERS, attribute
 from .macos_theme import palette_for
 from .voice import TARGETS, VoiceCommand
@@ -50,6 +51,7 @@ COMMANDS = (
     ("keyboard", "Klavye", "keyboard"),
     ("dictation", "Türkçe dikte", "mic"),
     ("voice", "Sesli komut", "waveform"),
+    ("aac", "İletişim asistanı", "bubble.left.and.bubble.right.fill"),
     CONTROL,
     ("calibrate", "Kalibrasyon", "viewfinder"),
     RECENTRE,
@@ -192,6 +194,8 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    aac = None
+    listen_after = 0
     voice = None
     control_mode = "head"
     select_control = None
@@ -217,7 +221,11 @@ class Toolbar:
         select_control=None,
         control_mode="head",
         microphone=lambda: "",
+        phrases=None,
+        app_dictating=lambda: False,
     ):
+        self.phrases = phrases
+        self.app_dictating = app_dictating
         self.microphone = microphone
         self.scroll_stop_hint = scroll_stop_hint
         # Issue #176: asks a Chromium page under a point to expose its content.
@@ -593,34 +601,46 @@ class Toolbar:
         self.hover = None
         self.progress_mark = -1
         rows = math.ceil(len(commands) / columns)
+        panel_width = min(820, self.width - 64) if self.aac else WIDTH
         top = 101
-        tile_height = max(48, min(81, (self.height - top - 30) // max(1, rows) - 8))
+        tile_height = max(
+            48, min(108 if self.aac else 81, (self.height - top - 30) // max(1, rows) - 8)
+        )
         gap = 8
         self.panel_height = top + rows * (tile_height + gap) + 15
-        view = self.surface((WIDTH, self.panel_height), self.palette.background, 23)
+        view = self.surface((panel_width, self.panel_height), self.palette.background, 23)
         view.layer().setBorderWidth_(1)
         view.layer().setBorderColor_(self.palette.line.CGColor())
         self.panel_title = self.label(
             view,
             title,
-            ((17, self.panel_height - 48), (WIDTH - 34, 34)),
+            ((17, self.panel_height - 48), (panel_width - 34, 34)),
             25,
             self.palette.text,
             UI.NSFontWeightBold,
         )
         self.status = self.label(
-            view, subtitle, ((18, self.panel_height - 95), (WIDTH - 36, 42)), 14, self.palette.muted
+            view,
+            subtitle,
+            ((18, self.panel_height - 95), (panel_width - 36, 42)),
+            14,
+            self.palette.muted,
         )
         self.rows = {}
         self.rects = {}
-        tile_width = (WIDTH - 32 - gap * (columns - 1)) / columns
+        tile_width = (panel_width - 32 - gap * (columns - 1)) / columns
         for index, (key, label, icon) in enumerate(commands):
             row, column = divmod(index, columns)
             x = 16 + column * (tile_width + gap)
             y = self.panel_height - top - row * (tile_height + gap) - tile_height
-            width = WIDTH - 32 if index == len(commands) - 1 and column == 0 else tile_width
+            width = panel_width - 32 if index == len(commands) - 1 and column == 0 else tile_width
             rect = ((x, y), (width, tile_height))
             button = self.button(key, label, icon, rect, (icons or {}).get(key))
+            if self.aac:
+                button.cell().setWraps_(True)
+                button.setFont_(UI.NSFont.systemFontOfSize_weight_(17, UI.NSFontWeightSemibold))
+                self.style_button_title(button)
+                button.setToolTip_(label)
             view.addSubview_(button)
             self.rows[key] = button
             self.rects[key] = rect
@@ -647,7 +667,15 @@ class Toolbar:
             button.layer().setBackgroundColor_(fill.CGColor())
 
     def position(self):
-        if self.tools_ready and self.active_mode == "precise":
+        if self.aac:
+            width = min(820, self.width - 64)
+            y = (
+                self.height - self.panel_height - 48
+                if self.aac.keyboard
+                else (self.height - self.panel_height) / 2
+            )
+            frame = (((self.width - width) / 2, y), (width, self.panel_height))
+        elif self.tools_ready and self.active_mode == "precise":
             frame = self.precision_frame
         else:
             x = self.width - self.rail_width - WIDTH - 10
@@ -662,7 +690,8 @@ class Toolbar:
         self.last_frame = None
         self.position()
         self.panel.orderFrontRegardless()
-        self.rail.orderFrontRegardless()
+        if not self.aac:
+            self.rail.orderFrontRegardless()
 
     def hide(self, caption=None):
         self.visible = False
@@ -766,7 +795,7 @@ class Toolbar:
             self.show_hint(text)
 
     def dictate(self):
-        if self.voice:
+        if self.voice or self.aac or time.monotonic() < self.listen_after:
             return
         target = self.keyboard.focused()
         if target is None:
@@ -805,7 +834,7 @@ class Toolbar:
         self.message("Dikte metne eklendi.")
 
     def begin_drag(self, point):
-        if self.paused or self.drag_up is not None or point is None:
+        if self.aac or self.paused or self.drag_up is not None or point is None:
             return
         state = Quartz.kCGEventSourceStateCombinedSessionState
         if any(Quartz.CGEventSourceButtonState(state, button) for button in (0, 1, 2)):
@@ -840,7 +869,7 @@ class Toolbar:
         self.hint.orderOut_(None)
 
     def click(self, side, point, count=1):
-        if point is None or self.paused or self.drag_up is not None:
+        if self.aac or point is None or self.paused or self.drag_up is not None:
             return
         if side == "left" and count == 1 and self.keyboard.target is not None:
             key = self.keyboard.key_at(*point, self.height)
@@ -1010,7 +1039,37 @@ class Toolbar:
         self.render(title, subtitle, options + (("cancel", "Kapat", "xmark"),), columns=1)
         self.open()
 
+    def open_aac(self):
+        if self.phrases is None:
+            self.show_hint("Etkin profil bulunamadı.")
+            return
+        if self.dictation.busy or not self.results.empty() or self.app_dictating():
+            self.show_hint("Önce diktenin bitmesini bekle.")
+            return
+        self.cancel_mode()
+        self.keyboard.stow()
+        self.recentre_at = self.reveal_after = None
+        self.rail_slide = None
+        self.rail_expanded = self.on_rail = False
+        self.rail.orderOut_(None)
+        self.hint.orderOut_(None)
+        self.hide()
+        self.aac = CommunicationPanel(self, self.phrases)
+        self.aac.home()
+
+    def close_aac(self):
+        self.aac.close()
+        self.aac = None
+        self.listen_after = time.monotonic() + 0.6
+        self.key_dwell.reset()
+        self.rail_dwell.reset()
+        self.rail_require_exit = True
+        self.home()
+
     def start_voice(self):
+        if self.aac or time.monotonic() < self.listen_after:
+            self.show_hint("Seslendirme bitince tekrar dene.")
+            return
         if (
             self.drag_up is not None
             or self.active_mode
@@ -1133,6 +1192,10 @@ class Toolbar:
             self.show_hint("Tarayıcı komutu gönderildi.")
 
     def command(self, key):
+        if self.aac and key not in self.rects:
+            return
+        if key.startswith("aac-") and not self.aac:
+            return
         if self.voice:
             self.cancel_voice()
             return
@@ -1162,7 +1225,11 @@ class Toolbar:
             (left, bottom), (width, height) = self.rects[key]
             origin, _ = self.last_frame
             self.blocked_rect = ((origin[0] + left, origin[1] + bottom), (width, height))
-        if key in ("control", "calibrate") and self.select_control:
+        if key == "aac":
+            self.open_aac()
+        elif self.aac:
+            self.aac.command(key)
+        elif key in ("control", "calibrate") and self.select_control:
             self.control_menu(key)
         elif key in ("left", "right", "drag", "precise", "scroll"):
             self.start_mode(key)
@@ -1370,7 +1437,19 @@ class Toolbar:
             # Treat separately moved mouse input as its own dwell source.
             if assisted is None or math.dist(position, assisted) > 2:
                 cursor = position
-        if self.update_rail(stamp, now, point, cursor, fresh):
+        if self.aac:
+            self.aac.poll()
+            self.apply_theme()
+            keyboard = self.aac.keyboard
+            if keyboard:
+                if point is None:
+                    self.key_dwell.missing(now)
+                elif fresh:
+                    key = keyboard.key_at(*point, self.height)
+                    if self.key_dwell.update(stamp, key):
+                        keyboard.press(key)
+                        return True
+        elif self.update_rail(stamp, now, point, cursor, fresh):
             return True
         if self.on_rail or self.paused:
             self.direction.reset()
@@ -1423,7 +1502,7 @@ class Toolbar:
                 self.set_hover(key, self.dwell.progress)
                 if fired:
                     self.command(key)
-        return inside or self.tools_ready
+        return self.aac is not None or inside or self.tools_ready
 
     def desktop_gaze(
         self, stamp, point, closed, valid, assisted, blink_samples=None, keyboard_point=None
@@ -1565,6 +1644,9 @@ class Toolbar:
         return phase == "armed"
 
     def close(self):
+        if self.aac:
+            self.aac.close()
+            self.aac = None
         if self.voice:
             self.voice.cancel()
             self.voice = None

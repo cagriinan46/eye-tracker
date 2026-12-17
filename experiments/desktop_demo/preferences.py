@@ -139,6 +139,18 @@ def _name(value):
     return value.strip()
 
 
+def _phrases(values):
+    if not isinstance(values, list) or any(
+        not isinstance(text, str) or not text.strip() or not text.isprintable() or len(text) > 120
+        for text in values
+    ):
+        raise ValueError("İfade 1–120 karakter olmalı.")
+    phrases = [text.strip() for text in values]
+    if len(set(phrases)) != len(phrases):
+        raise ValueError("Bu ifade zaten kayıtlı.")
+    return phrases
+
+
 class Profiles:
     """Keep the active ID and all settings in one atomic local write."""
 
@@ -162,6 +174,8 @@ class Profiles:
                         "name": _name(entry["name"]),
                         "settings": validated(entry["settings"]),
                     }
+                    if "phrases" in entry:
+                        entries[key]["phrases"] = _phrases(entry["phrases"])
                     for field in ("assessment", "undo"):
                         if field in entry and isinstance(entry[field], dict):
                             entries[key][field] = entry[field]
@@ -190,7 +204,9 @@ class Profiles:
         entries = self.entries.copy()
         entry = entries[active].copy()
         entries[active] = entry
-        if action == "movement_save":
+        if action == "aac_phrases":
+            entry["phrases"] = _phrases(payload)
+        elif action == "movement_save":
             entry["assessment"] = payload
         elif action in ("movement_apply", "movement_undo"):
             report, undo = self.assessment

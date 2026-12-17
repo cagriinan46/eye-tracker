@@ -29,6 +29,7 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "magnet_strength": "medium",
         "face_hold": True,
         "eye_assist": False,
+        "preferred_mode": "head",
         "browser_fields": True,
         "wink_sensitivity": "medium",
         "wink_right_min_ms": 250,
@@ -65,6 +66,7 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "magnet_strength": "medium",
         "face_hold": True,
         "eye_assist": False,
+        "preferred_mode": "head",
         "browser_fields": True,
         "wink_sensitivity": "medium",
         "wink_right_min_ms": 250,
@@ -78,7 +80,10 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
     }
     assert other.snapshot()["camera"] == "off"
     assert not other.snapshot()["can_demo"]
-    assert json.loads(path.read_text()) == other.snapshot()["preferences"]
+    assert (
+        json.loads(path.read_text())["profiles"]["default"]["settings"]
+        == other.snapshot()["preferences"]
+    )
 
 
 def test_invalid_preferences_do_not_change_disk_or_session(tmp_path):
@@ -128,7 +133,7 @@ def test_new_desktop_themes_can_be_saved_and_reloaded(tmp_path):
     try:
         for theme in ("atlas", "copper", "ocean", "plum", "dark"):
             assert api.command("preferences", {"theme": theme})["ok"]
-            assert json.loads(path.read_text())["theme"] == theme
+            assert json.loads(path.read_text())["profiles"]["default"]["settings"]["theme"] == theme
     finally:
         api.close()
     reloaded = DesktopAPI(preferences_path=path)

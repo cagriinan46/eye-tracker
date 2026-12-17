@@ -157,6 +157,10 @@ nav { display: flex; flex-direction: column; gap: 6px; }
 .selected-mark .icon { width: 16px; height: 16px; }
 [aria-pressed="true"] .selected-mark { visibility: visible; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; }
+#activeProfile { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.profile-section .gesture-select { width: 240px; max-width: 100%; }
+.profile-section label { font-weight: 600; overflow-wrap: anywhere; }
+.profile-section .actions, #profileForm { flex-wrap: wrap; }
 .setting-row:last-child { padding-bottom: 0; }
 .setting-row + .setting-row { border-top: 1px solid var(--line); }
 .setting-row p { font-size: 13px; margin-top: 4px; }

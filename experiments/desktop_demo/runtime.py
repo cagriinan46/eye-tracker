@@ -71,7 +71,9 @@ class DesktopAPI:
         self._preferences_path = (
             Path(preferences_path) if preferences_path is not None else preferences.DEFAULT_PATH
         )
-        self._preferences = preferences.load(self._preferences_path)
+        self._profiles = preferences.Profiles(self._preferences_path)
+        self._preferences = self._profiles.settings
+        self.profile_epoch = 0
         # Opt-in timing aggregates (issue #145); None keeps normal runs unchanged.
         self._perf = perf.PerfRecorder(self._output, model_name) if perf_diagnostics else None
         self._suggester = None
@@ -98,10 +100,14 @@ class DesktopAPI:
         self._eye_reasons = Counter()  # outcomes of gaze frames, for the diagnostics log
         self._nose_round_eyes = {}  # gaze features while the nose points at each dot
 
+    def _words_path(self, profile):
+        suffix = "" if profile == "default" else "-" + profile
+        return self._preferences_path.with_name(f"keyboard-words{suffix}.sqlite3")
+
     def _keyboard_suggester(self):
         with self._lock:
             if self._suggester is None:
-                path = self._preferences_path.with_name("keyboard-words.sqlite3")
+                path = self._words_path(self._profiles.active)
                 try:
                     self._suggester = Suggester.from_file(personal_path=path)
                 except OSError:
@@ -293,7 +299,7 @@ class DesktopAPI:
         if self._calibration_kind:
             return self._calibration_kind != "head"
         return self.control_mode != "head" or (
-            not self._head_valid and self._preferences["eye_assist"]
+            not self._session.calibrated and self._preferences["preferred_mode"] != "head"
         )
 
     def _using_pure_gaze(self):
@@ -514,6 +520,11 @@ class DesktopAPI:
                 eye_error=self._eye_error,
                 record_path=str(self._folder) if self._folder else None,
                 preferences=dict(self._preferences),
+                active_profile=self._profiles.active,
+                profiles=[
+                    {"id": key, "name": entry["name"]}
+                    for key, entry in self._profiles.entries.items()
+                ],
             )
             if self._model_name == "head":
                 state["eye_calibrated"] = self._pure_mapping is not None
@@ -523,6 +534,31 @@ class DesktopAPI:
                     state.update(preview_snapshot())
             state["measurement"] = self._session.measurement_progress(time.monotonic())
             return state
+
+    def _reset_profile_session(self):
+        # Stop the old camera model too: it owns the fitted head mapping.
+        self._stop.set()
+        self._camera = "stopping" if self._worker and self._worker.is_alive() else "off"
+        self._desktop_active = self._desktop_handoff = False
+        self._desktop_error = self._preview = self._folder = None
+        self._tracking = False
+        self._signal_status = "waiting"
+        self._pointer_pause.clear()
+        self._last_raw_point = self._filter_history_ms = None
+        self._recentre_count = 0
+        self._meta = {}
+        self._eye_reasons.clear()
+        self._suggester = None
+        if self._dictation is not None:
+            self._dictation.close()
+        self._dictation = None
+        self._dictation_results = queue.Queue()
+        self._dictation_seen = 0
+        token = self._session.token
+        self._session = Session(model_name=self._model_name, scenario="web")
+        self._session.token = token + 1
+        self.profile_epoch += 1
+        self._invalidate_controls()
 
     def command(self, action, payload=None):
         payload = payload or {}
@@ -554,21 +590,44 @@ class DesktopAPI:
                 elif action == "native_page_ready":
                     if payload["page"] == self._native_page:
                         self._native_page = None
-                elif action == "preferences":
+                elif action == "preferences" or action.startswith("profile_"):
                     if not isinstance(payload, dict):
-                        raise ValueError("Geçersiz görünüm ayarı.")
-                    values = preferences.validated(self._preferences | payload)
+                        raise ValueError("Geçersiz profil ayarı.")
+                    previous = self._profiles.active
+                    if payload.get("profile_id", previous) != previous:
+                        raise ValueError("Etkin profil değişti.")
+                    payload = {k: v for k, v in payload.items() if k != "profile_id"}
                     try:
-                        self._preferences = preferences.save(self._preferences_path, values)
+                        self._profiles.update(action, payload)
                     except OSError:
                         return {
                             "ok": False,
-                            "message": "Görünüm kaydedilemedi. Önceki ayar korundu.",
+                            "message": "Ayarlar kaydedilemedi. Önceki ayarlar korundu.",
                         }
-                    if "eye_assist" in payload and self._model_name == "head" and self._head_valid:
-                        self.select_control("mode", "hybrid" if values["eye_assist"] else "head")
-                    if s.keyboard is not None:
-                        s.keyboard.suggestions_on = self._preferences["word_suggestions"]
+                    if previous != self._profiles.active:
+                        try:
+                            self._save("completed" if len(s.trials) == 12 else "aborted")
+                        except OSError:
+                            logger.warning("Could not finalize previous session")
+                        self._reset_profile_session()
+                    self._preferences = self._profiles.settings
+                    if action == "profile_delete":
+                        try:
+                            self._words_path(previous).unlink(missing_ok=True)
+                        except OSError:
+                            return {
+                                "ok": True,
+                                "message": "Profil silindi, kişisel sözlük silinemedi.",
+                            }
+                    if action == "preferences":
+                        if (
+                            "eye_assist" in payload
+                            and self._model_name == "head"
+                            and self._head_valid
+                        ):
+                            self.select_control("mode", self._preferences["preferred_mode"])
+                        if s.keyboard is not None:
+                            s.keyboard.suggestions_on = self._preferences["word_suggestions"]
                 elif action == "camera":
                     if self._camera in ("loading", "ready", "stopping"):
                         return {"ok": True, "camera": self._camera}
@@ -621,16 +680,25 @@ class DesktopAPI:
                     ):
                         raise ValueError("Kalibrasyon isteği sona erdi.")
                     self._desktop_active = False
+                    if not s.calibrated and self._native_page is None and s.phase == "preparation":
+                        self._calibration_kind = self._target_mode = None
                     if self._model_name == "head" and self._calibration_kind is None:
-                        if self.control_mode == "eye":
+                        mode = (
+                            self.control_mode
+                            if s.calibrated
+                            else self._preferences["preferred_mode"]
+                        )
+                        if mode == "eye":
                             self._calibration_kind = self._target_mode = "eye"
-                        elif self.control_mode == "hybrid" or (
-                            not self._head_valid and self._preferences["eye_assist"]
-                        ):
+                        elif mode == "hybrid":
                             self._calibration_kind, self._target_mode = "full", "hybrid"
                         else:
                             self._calibration_kind = self._target_mode = "head"
-                    if self._head_valid and self._eye_wanted() and self._eye_status == "error":
+                    if (
+                        (self._head_valid or self._calibration_kind == "eye")
+                        and self._eye_wanted()
+                        and self._eye_status == "error"
+                    ):
                         self._cancel_calibration()
                         raise ValueError(self._eye_error or "Göz modeli çalışmadı.")
                     if self._eye_wanted() and self._eye_status in ("off", "loading"):

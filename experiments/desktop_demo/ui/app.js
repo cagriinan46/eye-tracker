@@ -65,11 +65,65 @@ function appearance(p){
   for(const el of document.querySelectorAll('[data-sensitivity]'))el.setAttribute('aria-pressed',String(el.dataset.sensitivity===(p.wink_sensitivity||'medium')));
   for(const el of document.querySelectorAll('[data-time]')){const v=p[el.dataset.time]??gestureTimes[el.dataset.time][2];el.querySelector('output').textContent=(v/1000).toFixed(2).replace('.',',')+' sn';const [lo,hi]=gestureTimes[el.dataset.time],g=timeGesture(el.dataset.time),off=g!==null&&!gestureOn(p,g);el.querySelector('[data-dir="-1"]').disabled=off||v<=lo;el.querySelector('[data-dir="1"]').disabled=off||v>=hi;el.closest('.time-row').classList.toggle('gesture-off',off);}
 }
+let profileKey='';
+function renderProfiles(s){
+  const key=JSON.stringify([s.active_profile,s.profiles]);
+  if(profileKey!==key){
+    profileKey=key;
+    $('profileList').replaceChildren(...s.profiles.map(p=>new Option(p.name,p.id)));
+    $('profileList').value=s.active_profile;
+    $('activeProfile').textContent='Profil · '+$('profileList').selectedOptions[0].text;
+    $('profileName').value='';
+    $('profileDelete').disabled=s.profiles.length===1;
+    $('profileForm').hidden=true;
+  }
+  $('profileModeRow').hidden=s.model_name!=='head';
+  $('profileMode').value=s.preferences.preferred_mode;
+}
+function editProfile(action){
+  const form=$('profileForm'),input=$('profileName'),deleting=action==='profile_delete';
+  const name=$('profileList').selectedOptions[0].text;
+  form.dataset.action=action;
+  form.hidden=false;
+  $('profileStatus').textContent='';
+  $('profilePrompt').textContent=deleting?name+' profili, ayarları ve kişisel sözlüğü silinsin mi?':'Profil adı';
+  input.hidden=input.disabled=deleting;
+  input.value=action==='profile_rename'?name:'';
+  $('profileSubmit').textContent=deleting?'Evet, sil':'Kaydet';
+  if(deleting)$('profileCancel').focus();else input.select();
+}
+async function changeProfile(action,payload){
+  if(userBusy||preferenceSaving||!state)return;
+  preferenceSaving=true;preferenceEpoch++;
+  try{
+    const r=await act(action,{...payload,profile_id:state.active_profile});
+    if(r?.ok){
+      $('profileForm').hidden=true;
+      geometryKey='';
+      render(await api.snapshot(false));
+      $('profileStatus').textContent=r.message||'Etkin profil · '+$('profileList').selectedOptions[0].text;
+    }else $('profileStatus').textContent=r?.message||'Profil kaydedilemedi.';
+  }finally{preferenceEpoch++;preferenceSaving=false;}
+}
+$('profileNew').onclick=()=>editProfile('profile_create');
+$('profileRename').onclick=()=>editProfile('profile_rename');
+$('profileDelete').onclick=()=>editProfile('profile_delete');
+$('profileCancel').onclick=()=>$('profileForm').hidden=true;
+$('profileForm').onsubmit=e=>{
+  e.preventDefault();
+  changeProfile(e.currentTarget.dataset.action,{name:$('profileName').value,id:state.active_profile});
+};
+$('profileList').onchange=e=>{
+  const id=e.target.value;
+  e.target.value=state.active_profile;
+  changeProfile('profile_switch',{id});
+};
+$('profileMode').onchange=e=>saveAppearance({preferred_mode:e.target.value});
 async function saveAppearance(p){
   if(userBusy)return;
   preferenceSaving=true;preferenceEpoch++;
   try{
-    const r=await act('preferences',p);
+    const r=await act('preferences',{...p,profile_id:state.active_profile});
     if(r?.ok){
       state.preferences={...state.preferences,...p};
       appearance(state.preferences);
@@ -116,9 +170,11 @@ function renderEyeAssist(s){
   $('eyeAssistRow').hidden=s.model_name!=='head';
   const on=s.model_name==='head'&&(s.calibration_kind
     ?s.calibration_kind!=='head'
-    :s.control_mode!=='head'||(!s.head_calibrated&&s.preferences?.eye_assist===true));
+    :s.control_mode!=='head'||(!s.can_demo&&s.preferences.preferred_mode!=='head'));
+  const eyeOnly=(s.can_demo?s.control_mode:s.preferences.preferred_mode)==='eye';
   const text=!on?''
     :s.camera!=='ready'?'Göz modeli kamerayla birlikte başlar.'
+    :s.eye_status==='error'&&eyeOnly?'Göz modeli çalışmadı. Ayarlardan baş kontrolünü seçebilirsin.'
     :s.eye_status==='error'?'Göz modeli çalışmadı, imleç yalnız başınla hareket eder. '+(s.eye_error||'')
     :s.eye_status!=='ready'?'Göz modeli hazırlanıyor… İlk açılış bir dakika sürebilir.'
     :s.eye_calibrated?'Göz kontrolü hazır.'
@@ -129,7 +185,6 @@ function renderEyeAssist(s){
   if($('eyeBadge').textContent!==badge)$('eyeBadge').textContent=badge;
   $('eyeBadge').hidden=!badge;
   if(s.model_name==='head'){
-    const eyeOnly=s.control_mode==='eye';
     $('desktopStepCopy').textContent=eyeOnly?'İmleci bakışınla yönlendir. Komutlar ekranın sağ kenarında.'
       :'Başını hareket ettirerek imleci yönlendir. Komutlar ekranın sağ kenarında.';
     const step=s.calibration_kind==='eye'||(!s.calibration_kind&&eyeOnly)?'Başını sabit tut ve noktayı yalnız gözlerinle izle.'
@@ -278,6 +333,7 @@ function render(s){
   if(s.desktop_error&&s.desktop_error!==lastDesktopError)notice(s.desktop_error);
   lastDesktopError=s.desktop_error;
   if(phase==='error'&&errorToken!==s.token){errorToken=s.token;notice(s.message);}
+  renderProfiles(s);
   appearance(s.preferences);
   renderCamera(s);
   renderEyeAssist(s);
@@ -492,7 +548,7 @@ $('dismissError').onclick=()=>notice();
 window.addEventListener('blur',()=>command('focus',{active:false}));
 window.addEventListener('focus',()=>command('focus',{active:true}));
 document.addEventListener('visibilitychange',()=>command('focus',{active:!document.hidden&&document.hasFocus()}));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(!e.repeat){if(state?.desktop_active)act('desktop_stop');else cancelMeasurement();}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(!e.repeat){if(state?.desktop_active)act('desktop_stop');else if(!$('profileForm').hidden)$('profileForm').hidden=true;else cancelMeasurement();}}});
 function connect(){
   if(api||!window.pywebview?.api)return;
   api=window.pywebview.api;

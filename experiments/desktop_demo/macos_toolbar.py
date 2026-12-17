@@ -31,6 +31,7 @@ WORKSPACE_SWITCH = ("switch_workspace", "Mission Control", "rectangle.3.group")
 COMMANDS = (
     ("left", "Sol tık", "cursorarrow.click"),
     ("right", "Sağ tık", "contextualmenu.and.cursorarrow"),
+    ("drag", "Sürükle", "hand.draw"),
     ("scroll", "Kaydır", "arrow.up.and.down"),
     ("precise", "Hassas imleç", "scope"),
     ("keyboard", "Klavye", "keyboard"),
@@ -176,6 +177,7 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    drag_up = drag_point = drag_closed_at = None
     wake_web = None
     reveal_point = None
     reveal_retries = 0
@@ -768,8 +770,43 @@ class Toolbar:
             Quartz.CGEventPostToPid(target[0], event)
         self.message("Dikte metne eklendi.")
 
+    def begin_drag(self, point):
+        if self.paused or self.drag_up is not None or point is None:
+            return
+        state = Quartz.kCGEventSourceStateCombinedSessionState
+        if any(Quartz.CGEventSourceButtonState(state, button) for button in (0, 1, 2)):
+            return
+        # Allocate the matching release before pressing, even for shutdown/error paths.
+        down, up = [
+            Quartz.CGEventCreateMouseEvent(None, kind, point, Quartz.kCGMouseButtonLeft)
+            for kind in (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp)
+        ]
+        if down is None or up is None:
+            raise RuntimeError("Sürükleme başlatılamadı.")
+        for event in (down, up):
+            Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
+        self.cancel_mode()
+        self.set_rail_expanded(False)
+        self.rail_dwell.reset()
+        self.key_dwell.reset()
+        self.reveal_after = None
+        self.hide()
+        self.show_hint("Sol tuş basılı\nBırakmak için gözlerini 1 sn kapat.")
+        self.hint_until = 0
+        self.drag_point, self.drag_up = point, up
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+
+    def release_drag(self):
+        if self.drag_up is None:
+            return
+        # Use the release time, not the timestamp of the initial press.
+        Quartz.CGEventSetTimestamp(self.drag_up, time.monotonic_ns())
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, self.drag_up)
+        self.drag_up = self.drag_point = self.drag_closed_at = None
+        self.hint.orderOut_(None)
+
     def click(self, side, point, count=1):
-        if point is None or self.paused:
+        if point is None or self.paused or self.drag_up is not None:
             return
         if side == "left" and count == 1 and self.keyboard.target is not None:
             key = self.keyboard.key_at(*point, self.height)
@@ -837,6 +874,7 @@ class Toolbar:
         caption = {
             "left": "Sol tık\nHedefe bak. Ses gelince iki kez kırp.",
             "right": "Sağ tık\nHedefe bak. Ses gelince iki kez kırp.",
+            "drag": "Sürükle\nİmleci hedefte 1,2 sn sabit tut.",
             "precise": "Hassas imleç\nİmleci koymak istediğin yere bak.",
             "scroll": "Kaydır\nKaydırmak istediğin alana imleci getir."
             if self.head_mode
@@ -914,6 +952,12 @@ class Toolbar:
         self.render_rail()
 
     def command(self, key):
+        if self.drag_up is not None:
+            if key not in ("drag", "pause"):
+                return
+            self.release_drag()
+            if key == "drag":
+                return
         if self.paused and key != "pause":
             return
         if key == "menu":
@@ -925,7 +969,7 @@ class Toolbar:
             (left, bottom), (width, height) = self.rects[key]
             origin, _ = self.last_frame
             self.blocked_rect = ((origin[0] + left, origin[1] + bottom), (width, height))
-        if key in ("left", "right", "precise", "scroll"):
+        if key in ("left", "right", "drag", "precise", "scroll"):
             self.start_mode(key)
         elif key == "pause":
             self.paused = not self.paused
@@ -1138,7 +1182,7 @@ class Toolbar:
             self.scrolling.reset()
             if self.on_rail and fresh:
                 self.confirm.reset()
-                if self.active_mode in ("left", "right"):
+                if self.active_mode in ("left", "right", "drag"):
                     self.anchor = self.aim_since = None
                     self.mark(None, None)
             return True
@@ -1189,6 +1233,8 @@ class Toolbar:
     def desktop_gaze(
         self, stamp, point, closed, valid, assisted, blink_samples=None, keyboard_point=None
     ):
+        if self.drag_up is not None:
+            return True
         if self.head_scroll_pending:
             if point is not None and not closed and not self.face_holding:
                 self.head_scroll = point[1]
@@ -1296,6 +1342,9 @@ class Toolbar:
                 if assisted is not None and math.dist(assisted, self.anchor) <= 45
                 else self.anchor
             )
+            if self.active_mode == "drag":
+                self.begin_drag(self.click_point)
+                return True
             if self.head_mode:
                 self.click(self.active_mode, self.click_point)
                 self.cancel_mode()
@@ -1321,6 +1370,7 @@ class Toolbar:
         return phase == "armed"
 
     def close(self):
+        self.release_drag()
         self.dictation.close()
         self.keyboard.dispose()
         for panel in (self.reticle, self.hint, self.rail, self.panel):

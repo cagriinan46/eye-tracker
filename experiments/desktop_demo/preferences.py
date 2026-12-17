@@ -44,7 +44,7 @@ DEFAULTS = {
 }
 # What a face gesture does (Issue #160).
 GESTURE_KEYS = ("wink_right", "wink_left", "smile", "mouth_open", "pucker", "brows")
-ACTIONS = ("left", "right", "double", "scroll", "keyboard", "menu", "recentre")
+ACTIONS = ("left", "right", "double", "drag", "scroll", "keyboard", "menu", "recentre")
 ENABLED_KEYS = tuple(f"{key}_enabled" for key in GESTURE_KEYS)
 # Per-user detection times (Issue #160): (minimum, maximum) in ms, 50 ms steps.
 GESTURE_TIMES = {

@@ -92,6 +92,8 @@ def main():
             debug=False,
         )
     finally:
+        if desktop and desktop.toolbar:
+            desktop.toolbar.release_drag()
         api.close()
 
 

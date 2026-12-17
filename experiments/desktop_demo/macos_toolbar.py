@@ -22,7 +22,8 @@ from .desktop_gaze_filter import HeldDirection
 from .dictation import Dictation
 from .eye_gestures import scroll_step
 from .macos_aac import CommunicationPanel
-from .macos_keyboard import CHROMIUM_BROWSERS, attribute
+from .macos_context import BROWSERS, post_shortcut
+from .macos_keyboard import attribute
 from .macos_theme import palette_for
 from .voice import TARGETS, VoiceCommand
 
@@ -194,6 +195,10 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    context = None
+    context_open = False
+    context_tracked = False
+    context_rearm = False
     aac = None
     listen_after = 0
     voice = None
@@ -223,7 +228,9 @@ class Toolbar:
         microphone=lambda: "",
         phrases=None,
         app_dictating=lambda: False,
+        context=None,
     ):
+        self.context = context
         self.phrases = phrases
         self.app_dictating = app_dictating
         self.microphone = microphone
@@ -360,11 +367,22 @@ class Toolbar:
         height = RAIL_HANDLE_HEIGHT * (2 if self.paused else 1)
         expanded = self.rail_expanded and not self.paused
         self.rail_panel_expanded = expanded
+        self.rail_top = round((self.height - height) / 2)
         if expanded:
             gap, pad = 5, 7
-            rows = len(self.commands)
+            commands = self.commands
+            if self.context and self.context.target:
+                commands += (("context", "Uygulama", "rectangle.stack"),)
+            # Reserve room below Pause so an app switch never moves the main buttons.
+            rows = len(self.commands) + int(self.context is not None)
             tile_height = min(48, (self.height - RAIL_HEADER_HEIGHT - 2 * pad + gap) // rows - gap)
-            height = RAIL_HEADER_HEIGHT + rows * (tile_height + gap) - gap + 2 * pad
+            step = tile_height + gap
+            main_height = RAIL_HEADER_HEIGHT + len(self.commands) * step - gap + 2 * pad
+            self.rail_top = min(
+                round((self.height - main_height) / 2),
+                self.height - main_height - (rows - len(self.commands)) * step,
+            )
+            height = main_height + (len(commands) - len(self.commands)) * step
 
         self.rail_view = self.surface((width, height), self.palette.background, 14)
         self.rail_view.layer().setMasksToBounds_(True)
@@ -412,7 +430,7 @@ class Toolbar:
                 self.palette.muted,
                 UI.NSFontWeightSemibold,
             )
-            for i, (key, label, icon) in enumerate(self.commands):
+            for i, (key, label, icon) in enumerate(commands):
                 y = height - RAIL_HEADER_HEIGHT - pad - tile_height - i * (tile_height + gap)
                 rect = ((pad, y), (RAIL_COLUMN_WIDTH - 2 * pad, tile_height))
                 button = self.button(key, label, icon, rect, rail=True)
@@ -430,7 +448,7 @@ class Toolbar:
 
     def position_rail(self, width):
         height = self.rail_height
-        self.rail_origin = (self.width - width, round((self.height - height) / 2))
+        self.rail_origin = (self.width - width, self.height - self.rail_top - height)
         self.rail_size = (width, height)
         if self.rail_panel_expanded:
             handle_rect = (
@@ -473,6 +491,12 @@ class Toolbar:
     def set_rail_expanded(self, expanded, now=None):
         if expanded != self.rail_expanded:
             previous_width, _ = self.rail_size
+            if self.context:
+                self.context_tracked = False
+                if expanded:
+                    self.context.refresh()
+                elif self.context_open:
+                    self.hide()
             self.rail_expanded = expanded
             self.rail_require_exit = True
             self.rail_dwell = RegionDwell(seconds=RAIL_OPEN_DWELL if expanded else RAIL_EDGE_DWELL)
@@ -505,6 +529,8 @@ class Toolbar:
     def update_rail(self, stamp, now, point, cursor, fresh):
         self.animate_rail(now)
         self.apply_theme()
+        if self.context and self.rail_expanded and self.rail_slide is None:
+            self.update_context(point is not None and 0 <= now - stamp <= 0.3)
         frame = (self.rail_origin, self.rail_size)
         self.on_rail, key = self.hit_test(point, frame, self.rail_rects)
         if self.rail_slide is not None:
@@ -679,7 +705,8 @@ class Toolbar:
             frame = self.precision_frame
         else:
             x = self.width - self.rail_width - WIDTH - 10
-            origin = (max(8, x), round(max(9, (self.height - self.panel_height) / 2)))
+            y = self.rail_origin[1] if self.context_open else (self.height - self.panel_height) / 2
+            origin = (max(8, x), round(max(9, y)))
             frame = (origin, (WIDTH, self.panel_height))
         if frame != self.last_frame:
             self.last_frame = frame
@@ -694,6 +721,7 @@ class Toolbar:
             self.rail.orderFrontRegardless()
 
     def hide(self, caption=None):
+        self.context_open = self.context_rearm = False
         self.visible = False
         self.dwell.reset()
         self.direction.reset()
@@ -1175,23 +1203,84 @@ class Toolbar:
             opened = browser and workspace.openURL_(browser)
             self.show_hint("Tarayıcı açıldı." if opened else "Tarayıcı açılamadı.")
         elif action in ("back", "forward", "reload"):
-            if app.bundleIdentifier() not in CHROMIUM_BROWSERS | {
-                "com.apple.Safari",
-                "org.mozilla.firefox",
-            }:
+            if app.bundleIdentifier() not in BROWSERS:
                 self.show_hint("Bu komut desteklenen bir tarayıcı gerektirir.")
                 return
-            code = {"back": 33, "forward": 30, "reload": 15}[action]
-            events = [Quartz.CGEventCreateKeyboardEvent(None, code, down) for down in (True, False)]
-            if any(event is None for event in events):
-                self.show_hint("Komut gönderilemedi.")
-                return
-            for event in events:
-                Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskCommand)
-                Quartz.CGEventPostToPid(app.processIdentifier(), event)
-            self.show_hint("Tarayıcı komutu gönderildi.")
+            sent = post_shortcut(app.processIdentifier(), action)
+            self.show_hint("Tarayıcı komutu gönderildi." if sent else "Komut gönderilemedi.")
+
+    def show_context(self):
+        self.context_open = True
+        self.page = "context"
+        self.dwell.reset()
+        self.render(
+            self.context.target.name,
+            "Uygulama komutları",
+            self.context.buttons + (("ctx-close", "Kapat", "xmark"),),
+        )
+        self.open()
+
+    def update_context(self, tracked):
+        self.context_tracked = tracked
+        if not tracked:
+            if self.rail_dwell.target == ("camera", "context"):
+                self.rail_dwell.reset()
+            if self.context_open and self.dwell.target is not None:
+                self.dwell.reset()
+                self.set_hover(None)
+        if not self.context.dirty:
+            return
+        self.context.refresh()
+        self.rail_dwell.reset()
+        self.rail_feedback(None)
+        if ("context" in self.rail_rects) != bool(self.context.target):
+            self.render_rail()
+        if self.context_open:
+            if self.context.target:
+                self.context_rearm = True
+                self.show_context()
+            else:
+                self.hide()
+
+    def context_command(self, key):
+        if not self.context or not self.rail_expanded:
+            return
+        if self.context_open and key in ("context", "ctx-close"):
+            self.hide()
+            return
+        if (
+            not self.context_tracked
+            or self.context.dirty
+            or not self.context.target
+            or self.paused
+            or self.drag_up is not None
+            or self.voice
+            or self.aac
+            or self.active_mode
+            or self.dictation.busy
+            or self.app_dictating()
+            or self.recentre_at is not None
+            or self.rail_slide is not None
+        ):
+            return
+        if key == "context":
+            if self.visible:
+                self.hide()
+            self.show_context()
+        elif self.context_open and key in self.rects and not self.context_rearm:
+            sent = self.context.execute(key)
+            self.hide()
+            if sent:
+                self.set_rail_expanded(False)
+            else:
+                self.show_hint("Hedef değişti veya komut kullanılamıyor.")
 
     def command(self, key):
+        if key == "context" or key.startswith("ctx-"):
+            self.context_command(key)
+            return
+        if self.context_open:
+            self.hide()
         if self.aac and key not in self.rects:
             return
         if key.startswith("aac-") and not self.aac:
@@ -1467,6 +1556,10 @@ class Toolbar:
             return False
 
         inside, key = self.hit_test(point, self.last_frame, self.rects)
+        if self.context_open and (not self.context_tracked or self.context_rearm):
+            if self.context_tracked and not key:
+                self.context_rearm = False
+            return True
         if self.blocked_rect is not None and point is not None:
             blocked, _ = self.hit_test(point, self.blocked_rect, {})
             if blocked:
@@ -1502,7 +1595,7 @@ class Toolbar:
                 self.set_hover(key, self.dwell.progress)
                 if fired:
                     self.command(key)
-        return self.aac is not None or inside or self.tools_ready
+        return self.context_open or self.aac is not None or inside or self.tools_ready
 
     def desktop_gaze(
         self, stamp, point, closed, valid, assisted, blink_samples=None, keyboard_point=None
@@ -1644,6 +1737,8 @@ class Toolbar:
         return phase == "armed"
 
     def close(self):
+        if self.context:
+            self.context.close()
         if self.aac:
             self.aac.close()
             self.aac = None

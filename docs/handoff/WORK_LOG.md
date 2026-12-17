@@ -3107,3 +3107,33 @@ positioned parent inside the scrolling area, so they made the window itself 2889
 - Ruff check, format check and `git diff --check` passed. Not yet seen in the real app.
 
 **Pending:** Fatih's review and merge.
+
+## 2026-12-17 — PR #183 merged (correction); dwell line on the native keyboard
+
+**Correction:** the entry above records the Settings scrollbar fix as pending. PR #183 was
+merged on 2026-12-16 at 18:14 UTC. PRs #184–#191 were merged on 2026-12-17 without entries
+here; see GitHub for them. This branch starts from main at fce1819.
+
+**Request (Fatih, no issue):** a thin line under the key the cursor is on, filling from left
+to right with the existing dwell, reset on leaving the key or on selection; no separate
+timer, and no change to the design, key sizes or selection algorithm.
+
+**Found:** the request named 1.2 s, which is the dwell of the demo targets. The keys use
+0.8 s in the in-app keyboard, which already had such a line, and 1.0 s in the native macOS
+keyboard, which had none. Told this, Fatih asked to continue; only the native keyboard
+was changed and no duration was touched.
+
+**Change:** `FocusKeyboard.show_dwell` draws a 3 px line from `key_dwell.progress`; the
+toolbar calls it wherever it updates that dwell. The AAC sentence keyboard shares the class
+and shows the line too. A blink holds the line, as it holds the dwell. The line passes mouse
+clicks to the key below it.
+
+**Checks:**
+- `.airdrop-runtime/head/bin/python -m pytest -q -p no:cacheprovider`: 16 failed, 1290
+  passed (the SVR tests, `sklearn` missing). Two new tests.
+- Ruff 0.17.1 check and format check, and `git diff --check`, passed.
+- The keyboard was rendered off screen and looked as intended.
+- The app was started from this branch for Fatih to try. Fatih then asked to publish and
+  gave no detailed observations, so nothing is recorded about smoothness at low frame rates.
+
+**Pending:** Fatih's review and merge.

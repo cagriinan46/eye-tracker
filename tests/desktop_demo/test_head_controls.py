@@ -1005,7 +1005,9 @@ def test_head_rail_click_fires_once_after_steady_dwell(monkeypatch):
     t.last_keyboard_poll = 0
     t.height = 800
     t.key_dwell = module.RegionDwell(seconds=1.0)
-    t.keyboard = SimpleNamespace(target=None, key_at=lambda *args: None)
+    t.keyboard = SimpleNamespace(
+        target=None, key_at=lambda *args: None, show_dwell=lambda *args: None
+    )
     app = SimpleNamespace(processIdentifier=lambda: 123)
     monkeypatch.setattr(
         module.UI,
@@ -1213,6 +1215,7 @@ def drag_desktop(monkeypatch):
     monkeypatch.setattr(module, "Quartz", quartz)
     monkeypatch.setattr(bar_module, "Quartz", quartz)
     bar.key_dwell = SimpleNamespace(reset=lambda: None)
+    bar.keyboard = SimpleNamespace(target=None, show_dwell=lambda *args: None)
     bar.hint = SimpleNamespace(orderOut_=lambda sender: None)
     bar.head_mode = True
     desktop = module.MacOSDesktop(None, SimpleNamespace())
@@ -1289,7 +1292,7 @@ def test_drag_from_rail_then_long_closure_drops_in_place(drag_desktop, monkeypat
 def test_pause_releases_drag(drag_desktop):
     desktop, posted, _ = drag_desktop
     bar = desktop.toolbar
-    bar.keyboard = SimpleNamespace(stow=lambda: None)
+    bar.keyboard = SimpleNamespace(stow=lambda: None, show_dwell=lambda *args: None)
     bar.dictation = SimpleNamespace(close=lambda: None)
     bar.home = lambda: None
     bar.begin_drag((100, 100))
@@ -1313,7 +1316,7 @@ def test_desktop_exit_or_stalled_sample_releases_drag_once(drag_desktop, monkeyp
     desktop.api.command = commands.append
     bar = desktop.toolbar
     bar.dictation = SimpleNamespace(close=lambda: None)
-    bar.keyboard = SimpleNamespace(dispose=lambda: None)
+    bar.keyboard = SimpleNamespace(dispose=lambda: None, show_dwell=lambda *args: None)
     bar.reticle = bar.rail = bar.panel = SimpleNamespace(close=lambda: None)
     bar.hint.close = lambda: None
     bar.begin_drag((100, 100))

@@ -217,10 +217,17 @@ class KeyboardPanel(UI.NSPanel):
         self.controller.press(sender.identifier())
 
 
+class DwellLine(UI.NSView):
+    def hitTest_(self, point):
+        # Mouse clicks on the line belong to the key below it.
+        return None
+
+
 class FocusKeyboard:
     # Issue #176: opened from the rail without a readable text field, the keyboard
     # types into the frontmost app ("free"); it then has no field to read.
     free = False
+    dwell_line = None
 
     def __init__(
         self,
@@ -434,6 +441,7 @@ class FocusKeyboard:
         self.target = None
         self.free = False
         self.prefix = ""
+        self.show_dwell(None)
         if self.panel is not None:
             self.panel.orderOut_(None)
 
@@ -471,6 +479,21 @@ class FocusKeyboard:
             ):
                 return str(button.identifier())
         return None
+
+    def show_dwell(self, key, progress=0.0):
+        """Draw the caller's dwell progress under ``key``; no key or progress hides it."""
+        if self.dwell_line is None:
+            return
+        button = self.keys.get(key)
+        if button is None or progress <= 0:
+            self.dwell_line.setHidden_(True)
+            return
+        # The enter key is filled with the accent color itself.
+        ink = self.palette.accent_ink if key == "enter" else self.palette.accent
+        (x, y), (width, _) = button.frame()
+        self.dwell_line.layer().setBackgroundColor_(ink.CGColor())
+        self.dwell_line.setFrame_(((x + 9, y + 4), ((width - 18) * min(1.0, progress), 3)))
+        self.dwell_line.setHidden_(False)
 
     dictation_key = ("dictation", "Dikte", 1.3)
     enter_key = ("enter", "↵ Enter", 1.6)
@@ -585,6 +608,13 @@ class FocusKeyboard:
                 button.setFrame_(rect)
                 self.keys[key] = button
                 view.addSubview_(button)
+        # Kept across rebuilds, so refreshed suggestions do not blank a running dwell.
+        if self.dwell_line is None:
+            self.dwell_line = DwellLine.alloc().initWithFrame_(((0, 0), (0, 3)))
+            self.dwell_line.setWantsLayer_(True)
+            self.dwell_line.layer().setCornerRadius_(1.5)
+            self.dwell_line.setHidden_(True)
+        view.addSubview_(self.dwell_line)
         self.palette = None
         self.apply_theme()
         self.panel.orderFrontRegardless()

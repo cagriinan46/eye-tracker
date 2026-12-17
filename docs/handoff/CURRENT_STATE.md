@@ -62,6 +62,7 @@ delivered. This handoff changes documentation only.**
 | PR #178 (correction, 2026-12-16) | **MERGED** 2026-12-08 as 841cf15 | Issue #176 work is on main |
 | Issue #179 eye control in head mode (2026-12-16, PR #180 merged, 52d7fc3) | New Settings switch "Baş sabitken gözle kontrol", **off by default**. Off: no UniGaze process exists and head mode is unchanged. On: a clear look brings the cursor near, small head movements place it. The gaze picture follows the face (d205819); in the fourth live run gaze stayed valid for the whole 25 s logged. That run froze for 30.8 s after a click on the Apple menu, a main-loop bug outside eye control, fixed in 46af94e | Accepted by Fatih as usable after the fifth live check (2026-12-16). **Next steps are planned in issue #182; none is approved yet.** Constants are development values |
 | Issue #181 two scrollbars in Settings (2026-12-16) | Hidden labels made the window scroll besides the content area; the content area now contains them | Fatih's review and merge are pending |
+| Native keyboard dwell line (2026-12-17) | The macOS keyboard and the AAC sentence keyboard show the existing key dwell (1.0 s, unchanged) as a 3 px line under the key; display only, selection unchanged | PR pending human review; no linked issue (explicit request by Fatih); #184–#191 are merged but not described in this dashboard, see GitHub |
 
 The first B2 calculation returned both sessions' aggregates in memory but
 failed serializing a NumPy boolean to JSON. The process exited; numerical

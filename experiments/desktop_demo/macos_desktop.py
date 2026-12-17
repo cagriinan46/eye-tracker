@@ -75,7 +75,7 @@ def desktop_point(point, viewport, size):
     )
 
 
-def move_cursor(point, previous=None):
+def move_cursor(point, previous=None, *, dragging=False):
     """Move the system cursor the way a real mouse does (Issue #176).
 
     CGWarpMouseCursorPosition moves the cursor without a mouse-moved event, so
@@ -84,10 +84,11 @@ def move_cursor(point, previous=None):
     the HID tap moves the cursor and is seen like a physical mouse's. The warp
     remains the fallback if the event cannot be created.
     """
-    event = Quartz.CGEventCreateMouseEvent(
-        None, Quartz.kCGEventMouseMoved, point, Quartz.kCGMouseButtonLeft
-    )
+    kind = Quartz.kCGEventLeftMouseDragged if dragging else Quartz.kCGEventMouseMoved
+    event = Quartz.CGEventCreateMouseEvent(None, kind, point, Quartz.kCGMouseButtonLeft)
     if event is None:
+        if dragging:
+            raise RuntimeError("Sürükleme olayı oluşturulamadı.")
         if Quartz.CGWarpMouseCursorPosition(point) != 0:
             raise RuntimeError("macOS imleci hareket ettiremedi.")
         return
@@ -195,6 +196,7 @@ class MacOSDesktop:
         self.window, self.api = window, api
         self.toolbar = self.ring = self.feed = None
         self.closed = False
+        self.can_drag = False
         self.window_hidden_for_desktop = False
         self.escape_down = False
         self.recentre_key = HoldKey()
@@ -313,6 +315,8 @@ class MacOSDesktop:
             stop.wait(0.22)
 
     def stop(self):
+        if self.toolbar:
+            self.toolbar.release_drag()
         self.web_accessibility.disable_all()
         if self.feed:
             self.dock_stop.set()
@@ -332,11 +336,17 @@ class MacOSDesktop:
         if self.window_hidden_for_desktop and not self.closed:
             self.show_app_window()
 
-    def display(self, now, aim, assisted):
+    def display(self, now, aim, assisted, *, dragging=False):
         cursor = self.cursor.update(now, assisted)
         if cursor is not None:
             self.cursor_trail.append((now, cursor))
-        if cursor != self.last_cursor:
+        if dragging:
+            if cursor is not None and cursor != self.toolbar.drag_point:
+                move_cursor(cursor, self.toolbar.drag_point, dragging=True)
+                Quartz.CGEventSetLocation(self.toolbar.drag_up, cursor)
+                self.toolbar.drag_point = cursor
+            self.last_cursor = cursor
+        elif cursor != self.last_cursor:
             move_cursor(cursor, self.last_cursor)
             self.last_cursor = cursor
         center = tuple(map(round, aim))
@@ -425,10 +435,16 @@ class MacOSDesktop:
                 if event == stop or actions.get(event) == "scroll":
                     self.toolbar.stop_head_scroll()
                 continue
+            if event == "long_blink" and getattr(self.toolbar, "drag_up", None) is not None:
+                self.toolbar.release_drag()
+                break
             if event == "long_blink" or self.toolbar.paused or actions.get(event, "off") == "off":
                 continue
             point = self.smile_point if event in FACE_GESTURES else self.wink_point
-            self.perform(event, actions.get(event, "off"), point or self.mouse_location())
+            action = actions[event]
+            self.perform(event, action, point or self.mouse_location())
+            if action == "drag":
+                break
         if not self.gestures.pending:
             self.wink_point = None
         if events and not holding:
@@ -459,6 +475,14 @@ class MacOSDesktop:
         return values.get(key, default) if isinstance(values, dict) else default
 
     def perform(self, gesture, action, point):
+        if getattr(self.toolbar, "drag_up", None) is not None:
+            if action == "drag":
+                self.toolbar.release_drag()
+            return
+        if action == "drag":
+            if self.can_drag:
+                self.toolbar.begin_drag(point)
+            return
         label = GESTURE_LABELS[gesture]
         cursor = getattr(self, "last_cursor", None)
         rewind = getattr(self, "last_rewind", None) if gesture.startswith("wink") else None
@@ -473,7 +497,7 @@ class MacOSDesktop:
         if (
             action in ("left", "right", "double")
             and self.toolbar.head_mode
-            and self.toolbar.active_mode in ("left", "right")
+            and self.toolbar.active_mode in ("left", "right", "drag")
         ):
             # A gesture click supersedes the pending dwell click.
             self.toolbar.cancel_mode()
@@ -534,13 +558,39 @@ class MacOSDesktop:
 
     def update(self, now, frame):
         stamp, normalized, closed, blink_samples, *rest = frame
-        self.eye_gestures(rest[0] if rest else None)
         valid = 0 <= now - stamp <= 0.3 and closed is not None
+        tracked = desktop_point(normalized, self.viewport, self.size) if valid else None
+        raw = None if closed else tracked
         self.last_stamp, self.last_valid = stamp, valid
-        raw = desktop_point(normalized, self.viewport, self.size) if valid and not closed else None
+        self.can_drag = raw is not None and not self.toolbar.paused
+        was_dragging = self.toolbar.drag_up is not None
+        self.eye_gestures(rest[0] if rest else None)
+        if was_dragging and self.toolbar.drag_up is None:
+            return
+        if self.toolbar.drag_up is not None:
+            if tracked is None or self.toolbar.paused:
+                self.toolbar.release_drag()
+                return
+            if closed:
+                if self.toolbar.drag_closed_at is None:
+                    self.toolbar.drag_closed_at = stamp
+                elif stamp - self.toolbar.drag_closed_at >= 1.0:
+                    self.toolbar.release_drag()
+                return
+            self.toolbar.drag_closed_at = None
         raw = self.with_eyes(stamp, raw)
         point = self.fixation.update(stamp, raw)
         aim = self.aim.update(now, point) if point is not None else None
+        if self.toolbar.drag_up is not None:
+            # Combined session button state includes our own left down. Keep
+            # other physical buttons authoritative and bypass dwell and snapping.
+            self.magnet.reset()
+            self.last_sample = self.assisted = None
+            if any(Quartz.CGEventSourceButtonState(HID, button) for button in (1, 2)):
+                self.toolbar.release_drag()
+            elif aim is not None and self.smile_point is None and not self.gestures.pending:
+                self.display(now, aim, aim, dragging=True)
+            return
         owned = self.toolbar.tick(stamp, now, point, closed is True, self.last_cursor)
         if self.ring_palette is not self.toolbar.palette:
             self.ring_palette = self.toolbar.palette
@@ -612,6 +662,9 @@ class MacOSDesktop:
                     if not result.get("ok"):
                         logger.info("Recentre ignored: %s", result.get("message"))
             reading = self.api.desktop_sample()
+            if reading is None and self.toolbar is not None and self.toolbar.drag_up is not None:
+                if started_tick - self.last_stamp > 0.3:
+                    self.toolbar.release_drag()
             if reading is not None:
                 active, frame, _ = reading
                 if active:
@@ -643,6 +696,8 @@ class MacOSDesktop:
                     self.stop()
         except Exception as error:
             logger.exception("Desktop controls stopped")
+            if self.toolbar:
+                self.toolbar.release_drag()
             self.api.desktop_failed(str(error))
             self.stop()
         call_later(1 / 60 if self.toolbar else 0.1, self.tick)

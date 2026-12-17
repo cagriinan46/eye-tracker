@@ -597,6 +597,7 @@ def test_open_rail_stays_open_until_closed_or_a_command_is_selected(native_rail)
         "menu",
         "left",
         "right",
+        "drag",
         "scroll",
         "precise",
         "keyboard",
@@ -1180,3 +1181,150 @@ def test_on_field_uses_the_fields_screen_frame(monkeypatch):
     assert not keyboard.on_field((600, 200)) and not keyboard.on_field((499, 150))
     keyboard.target = (1, None)  # a free keyboard has no field
     assert not keyboard.on_field((600, 150))
+
+
+@pytest.fixture
+def drag_desktop(monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    bar_module, bar = _toolbar()
+    posted = []
+    pressed = set()
+    quartz = SimpleNamespace(
+        kCGEventSourceStateCombinedSessionState=0,
+        kCGHIDEventTap=0,
+        kCGMouseButtonLeft=0,
+        kCGMouseEventClickState="count",
+        kCGMouseEventDeltaX="dx",
+        kCGMouseEventDeltaY="dy",
+        kCGEventLeftMouseDown="down",
+        kCGEventLeftMouseDragged="drag",
+        kCGEventLeftMouseUp="up",
+        CGEventSourceButtonState=lambda state, button: button in pressed,
+        CGEventCreateMouseEvent=lambda source, kind, point, button: dict(kind=kind, point=point),
+        CGEventSetIntegerValueField=lambda event, key, value: event.update({key: value}),
+        CGEventSetTimestamp=lambda event, stamp: None,
+        CGEventSetLocation=lambda event, point: event.update(point=point),
+        CGEventPost=lambda tap, event: posted.append(event.copy()),
+    )
+    monkeypatch.setattr(module, "Quartz", quartz)
+    monkeypatch.setattr(bar_module, "Quartz", quartz)
+    bar.key_dwell = SimpleNamespace(reset=lambda: None)
+    bar.hint = SimpleNamespace(orderOut_=lambda sender: None)
+    bar.head_mode = True
+    desktop = module.MacOSDesktop(None, SimpleNamespace())
+    desktop.toolbar = bar
+    desktop.size = (1000, 1000)
+    desktop.viewport = (0, 0, 1000, 1000)
+    desktop.last_cursor = desktop.last_ring = (100, 100)
+    desktop.ring_locked = False
+    desktop.ring = SimpleNamespace(setFrame_display_=lambda *args: None, isVisible=lambda: True)
+    desktop.eye_gestures = lambda samples: None
+    desktop.can_drag = True
+    return desktop, posted, pressed
+
+
+def test_drag_gesture_moves_with_own_button_down_and_releases_once(drag_desktop):
+    desktop, posted, pressed = drag_desktop
+    desktop.perform("smile", "drag", (100, 100))
+    pressed.add(0)
+    desktop.magnet.locked = object()
+    for action in ("left", "right", "double", "scroll", "keyboard"):
+        desktop.perform("wink_left", action, (30, 40))
+    desktop.update(1, (1, (0.2, 0.3), False, None))
+    assert desktop.magnet.locked is None
+    desktop.perform("smile", "drag", (90, 90))
+    desktop.toolbar.release_drag()
+    assert posted == [
+        dict(kind="down", point=(100, 100), count=1),
+        dict(kind="drag", point=(200, 300), dx=100, dy=200),
+        dict(kind="up", point=(200, 300), count=1),
+    ]
+
+
+def test_drag_refuses_existing_physical_press(drag_desktop):
+    desktop, posted, pressed = drag_desktop
+    pressed.add(0)
+    desktop.toolbar.begin_drag((100, 100))
+    desktop.toolbar.release_drag()
+    assert posted == []
+
+
+@pytest.mark.parametrize(
+    "frame", [(1, None, None, None), (1, None, False, None), (0, (0.2, 0.3), False, None)]
+)
+def test_drag_releases_on_lost_or_stale_tracking(drag_desktop, frame):
+    desktop, posted, _ = drag_desktop
+    desktop.toolbar.begin_drag((100, 100))
+    desktop.update(1, frame)
+    assert [event["kind"] for event in posted] == ["down", "up"]
+
+
+def test_drag_from_rail_then_long_closure_drops_in_place(drag_desktop, monkeypatch):
+    desktop, posted, _ = drag_desktop
+    bar = desktop.toolbar
+    module = pytest.importorskip("experiments.desktop_demo.macos_toolbar")
+    app = SimpleNamespace(processIdentifier=lambda: 1)
+    workspace = SimpleNamespace(frontmostApplication=lambda: app)
+    monkeypatch.setattr(
+        module,
+        "UI",
+        SimpleNamespace(NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace)),
+    )
+    bar.confirm = module.Confirmation()
+    bar.latest_point = (900, 200)
+    bar.command("drag")
+    bar.center_left = True
+    for i in range(8):
+        bar.desktop_gaze(i * 0.2, (100, 100), False, True, (101, 102))
+    desktop.update(2, (2, (0.1, 0.1), True, None))
+    assert [event["kind"] for event in posted] == ["down"]
+    desktop.update(3, (3, (0.1, 0.1), True, None))
+    assert posted[-1] == dict(kind="up", point=(101, 102), count=1)
+
+
+def test_pause_releases_drag(drag_desktop):
+    desktop, posted, _ = drag_desktop
+    bar = desktop.toolbar
+    bar.keyboard = SimpleNamespace(stow=lambda: None)
+    bar.dictation = SimpleNamespace(close=lambda: None)
+    bar.home = lambda: None
+    bar.begin_drag((100, 100))
+    bar.command("pause")
+    assert bar.paused and [event["kind"] for event in posted] == ["down", "up"]
+
+
+@pytest.mark.parametrize("reason", ["escape", "inactive", "close", "stale"])
+def test_desktop_exit_or_stalled_sample_releases_drag_once(drag_desktop, monkeypatch, reason):
+    desktop, posted, _ = drag_desktop
+    module = pytest.importorskip("experiments.desktop_demo.macos_desktop")
+    monkeypatch.setattr(module, "call_later", lambda *args: None)
+    monkeypatch.setattr(module, "AppHelper", SimpleNamespace(callAfter=lambda fn: fn()))
+    module.Quartz.CGEventSourceKeyState = lambda state, key: key == 53
+    desktop.last_stamp = 0
+    desktop.ring.close = lambda: None
+    desktop.api.desktop_sample = lambda: (
+        None if reason == "stale" else (reason == "escape", (), False)
+    )
+    commands = []
+    desktop.api.command = commands.append
+    bar = desktop.toolbar
+    bar.dictation = SimpleNamespace(close=lambda: None)
+    bar.keyboard = SimpleNamespace(dispose=lambda: None)
+    bar.reticle = bar.rail = bar.panel = SimpleNamespace(close=lambda: None)
+    bar.hint.close = lambda: None
+    bar.begin_drag((100, 100))
+    if reason == "close":
+        desktop.close()
+    else:
+        desktop.tick()
+    assert commands == (["desktop_stop"] if reason == "escape" else [])
+    assert [event["kind"] for event in posted] == ["down", "up"]
+
+
+def test_drag_action_can_be_saved_for_each_gesture(tmp_path):
+    path = tmp_path / "preferences.json"
+    api = DesktopAPI(preferences_path=path)
+    actions = dict.fromkeys(preferences.GESTURE_KEYS, "drag")
+    assert api.command("preferences", actions)["ok"]
+    saved = DesktopAPI(preferences_path=path).snapshot()["preferences"]
+    assert all(saved[key] == "drag" for key in actions)

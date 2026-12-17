@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 DEFAULTS = {
     "theme": "lavender",
@@ -31,6 +32,7 @@ DEFAULTS = {
     # Issue #179: the eyes move the cursor while the head is still (head mode). Off
     # starts no gaze model at all.
     "eye_assist": False,
+    "preferred_mode": "head",
     "browser_fields": True,
     "wink_sensitivity": "medium",
     "wink_right_min_ms": 250,
@@ -107,6 +109,11 @@ def validated(values):
     for key in ("calibration_check", "face_hold", "eye_assist", "browser_fields", *ENABLED_KEYS):
         if type(result[key]) is not bool:
             raise ValueError("Bu ayar açık veya kapalı olmalı.")
+    if "preferred_mode" not in values and result["eye_assist"]:
+        result["preferred_mode"] = "hybrid"
+    if result["preferred_mode"] not in ("head", "eye", "hybrid"):
+        raise ValueError("Geçersiz kontrol yöntemi.")
+    result["eye_assist"] = result["preferred_mode"] == "hybrid"
     if result["magnet_strength"] not in MAGNET_STRENGTHS:
         raise ValueError("Geçersiz mıknatıs gücü.")
     if result["wink_sensitivity"] not in SENSITIVITIES:
@@ -118,15 +125,95 @@ def validated(values):
     return result
 
 
+def _name(value):
+    if (
+        not isinstance(value, str)
+        or not 1 <= len(value.strip()) <= 40
+        or not value.strip().isprintable()
+    ):
+        raise ValueError("Profil adı 1–40 karakter olmalı.")
+    return value.strip()
+
+
+class Profiles:
+    """Keep the active ID and all settings in one atomic local write."""
+
+    def __init__(self, path):
+        self.path = path
+        self.active = "default"
+        self.entries = {"default": {"name": "Varsayılan", "settings": dict(DEFAULTS)}}
+        self.read_error = False
+        try:
+            data = json.loads(path.read_text())
+            if isinstance(data, dict) and "profiles" in data:
+                if data["version"] != 1 or data["active"] not in data["profiles"]:
+                    raise ValueError
+                entries = {}
+                for key, entry in data["profiles"].items():
+                    if key != "default" and (
+                        len(key) != 32 or any(c not in "0123456789abcdef" for c in key)
+                    ):
+                        raise ValueError
+                    entries[key] = {
+                        "name": _name(entry["name"]),
+                        "settings": validated(entry["settings"]),
+                    }
+                self.entries, self.active = entries, data["active"]
+            else:
+                # Upgrade the flat file on the first successful write.
+                self.entries["default"]["settings"] = validated(data)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.read_error = True
+
+    @property
+    def settings(self):
+        return self.entries[self.active]["settings"]
+
+    def update(self, action, payload):
+        if self.read_error:
+            raise ValueError("Ayar dosyası okunamadı. Mevcut dosya korunuyor.")
+        active = self.active
+        entries = self.entries.copy()
+        if action == "preferences":
+            values = self.settings | payload
+            if "eye_assist" in payload and "preferred_mode" not in payload:
+                values.pop("preferred_mode")
+            entries[active] = entries[active] | {"settings": validated(values)}
+        elif action in ("profile_create", "profile_rename"):
+            name = _name(payload["name"])
+            if any(
+                e["name"].casefold() == name.casefold()
+                for k, e in entries.items()
+                if action == "profile_create" or k != active
+            ):
+                raise ValueError("Bu profil adı zaten kullanılıyor.")
+            if action == "profile_create":
+                active = uuid4().hex
+                entries[active] = {"name": name, "settings": dict(DEFAULTS)}
+            else:
+                entries[active] = entries[active] | {"name": name}
+        elif action == "profile_switch":
+            active = payload["id"]
+            if active not in entries:
+                raise ValueError("Profil bulunamadı.")
+        elif action == "profile_delete":
+            if len(entries) == 1 or payload["id"] != active:
+                raise ValueError("Bu profil silinemez.")
+            del entries[active]
+            active = next(iter(entries))
+        else:
+            raise ValueError("Geçersiz profil işlemi.")
+        _save(self.path, {"version": 1, "active": active, "profiles": entries})
+        self.active, self.entries = active, entries
+
+
 def load(path):
-    try:
-        return validated(json.loads(path.read_text()))
-    except (OSError, ValueError, TypeError):
-        return dict(DEFAULTS)
+    return Profiles(path).settings
 
 
-def save(path, values):
-    values = validated(values)
+def _save(path, values):
     path.parent.mkdir(parents=True, exist_ok=True)
     name = None
     try:
@@ -137,4 +224,3 @@ def save(path, values):
     finally:
         if name is not None and os.path.exists(name):
             os.unlink(name)
-    return values

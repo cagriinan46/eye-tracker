@@ -964,3 +964,24 @@ def test_eye_check_counts_each_capture_once_and_times_out_without_gaze(tmp_path)
     model.eye_results = []
     api._check_eyes(model, 13.2)
     assert s.index == 1 and s.check_results[0]["n"] == 1
+
+
+def test_profile_switch_stops_camera_and_requires_fresh_eye_fit(monkeypatch, tmp_path):
+    api, _ = start(monkeypatch, tmp_path, eye_assist=False)
+    try:
+        assert api.command("preferences", {"preferred_mode": "eye"})["ok"]
+        assert api.command("profile_create", {"name": "Ada"})["ok"]
+        wait_for(lambda: api.snapshot()["camera"] == "off")
+        assert api.command("camera")["ok"]
+        wait_for(lambda: api.snapshot()["camera"] == "ready")
+        assert calibrate(api)[1]["head_calibrated"]
+        assert api.command("profile_switch", {"id": "default"})["ok"]
+        wait_for(lambda: api.snapshot()["camera"] == "off")
+        assert not api.snapshot()["can_demo"]
+        assert api.command("camera")["ok"]
+        wait_for(lambda: api.snapshot()["eye_status"] == "ready")
+        stages, state = calibrate(api)
+        assert stages == ["eye"] and state["eye_calibrated"]
+        assert not state["head_calibrated"] and not state["hybrid_calibrated"]
+    finally:
+        api.close()

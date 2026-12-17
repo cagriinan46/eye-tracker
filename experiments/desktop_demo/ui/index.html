@@ -13,7 +13,7 @@
   </nav>
 </aside>
 <main class="main">
-<header class="topbar"><span id="pageLabel">Ana sayfa</span><span id="cameraStatus" class="badge" role="status">Bağlantı kuruluyor…</span></header>
+<header class="topbar"><span id="pageLabel">Ana sayfa</span><span id="activeProfile"></span><span id="cameraStatus" class="badge" role="status">Bağlantı kuruluyor…</span></header>
 <div class="page-body">
 <section id="homePage" class="page">
   <div class="heading"><h1>Masaüstü kontrolü</h1></div>
@@ -51,6 +51,28 @@
 <section id="settingsPage" class="page hidden" aria-labelledby="settingsHeading">
 <h1 id="settingsHeading" class="sr-only">Ayarlar</h1>
 <div id="settingsDesktopActions" class="actions" hidden><button id="returnDesktop" class="primary">Masaüstüne dön</button></div>
+<section class="setting-section profile-section">
+  <h2>Kullanıcı Profilleri</h2>
+  <div class="setting-row">
+    <div><label for="profileList">Etkin profil</label><p>Profil oluşturunca veya değiştirince kamera kapanır. Yeni oturum için kalibrasyon gerekir.</p></div>
+    <select id="profileList" class="gesture-select"></select>
+  </div>
+  <div class="actions">
+    <button id="profileNew" class="quiet">Yeni profil</button>
+    <button id="profileRename" class="quiet">Yeniden adlandır</button>
+    <button id="profileDelete" class="quiet danger" disabled>Profili sil</button>
+  </div>
+  <form id="profileForm" class="setting-row" hidden>
+    <label id="profilePrompt" for="profileName"></label>
+    <input id="profileName" class="gesture-select" maxlength="40" autocomplete="off" required>
+    <div class="actions"><button class="primary" id="profileSubmit">Kaydet</button><button type="button" class="quiet" id="profileCancel">Vazgeç</button></div>
+  </form>
+  <div id="profileModeRow" class="setting-row">
+    <div><label for="profileMode">Başlangıç kontrol yöntemi</label><p>Yeni oturumun ilk kalibrasyonunda kullanılır.</p></div>
+    <select id="profileMode" class="gesture-select"><option value="head">Baş kontrolü</option><option value="eye">Göz kontrolü</option><option value="hybrid">Hibrit kontrol</option></select>
+  </div>
+  <p id="profileStatus" role="status"></p>
+</section>
 <section class="setting-section theme-section">
   <h2>Renk teması</h2>
   <div class="themes" role="group" aria-label="Renk teması">

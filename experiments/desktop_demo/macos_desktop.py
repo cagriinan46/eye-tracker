@@ -202,6 +202,7 @@ class MacOSDesktop:
         self.window_hidden_for_desktop = False
         self.escape_down = False
         self.recentre_key = HoldKey()
+        self.profile_epoch = 0
         self.gestures = EyeGestures()
         self.wink_point = self.smile_point = None
         self.cursor_trail = deque(maxlen=60)  # (time, shown cursor) for wink rewind
@@ -295,6 +296,9 @@ class MacOSDesktop:
         self.awaiting_cursor = self.api._model_name == "head"
         if self.api.control_mode == "eye" and self.api._eye_status != "ready":
             self.toolbar.show_hint("Göz modeli hazırlanıyor…\nÇıkmak için Esc.")
+        if self.profile_epoch != self.api.profile_epoch:
+            self.gestures = EyeGestures()
+            self.profile_epoch = self.api.profile_epoch
         self.gestures.reset()
         self.recentre_key = HoldKey()
         self.wink_point = self.smile_point = self.hold_started = None

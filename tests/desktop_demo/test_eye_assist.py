@@ -729,3 +729,172 @@ def test_the_desktop_loop_keeps_running_while_a_menu_is_open() -> None:
         if not loop.runMode_beforeDate_(ui.NSEventTrackingRunLoopMode, until):
             time.sleep(0.002)
     assert len(calls) == 5
+
+
+def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
+    api, model = start(monkeypatch, tmp_path, eye_assist=False)
+    try:
+        calibrate(api)
+        api._desktop_active = True
+        assert api.select_control("mode", "eye")
+        assert api.snapshot()["calibration_kind"] == "eye"
+        wait_for(lambda: api.snapshot()["eye_status"] == "ready")
+        stages, state = calibrate(api)
+        assert stages == ["eye"] and state["control_mode"] == "eye"
+        assert state["head_calibrated"] and state["eye_calibrated"]
+        assert not state["hybrid_calibrated"] and not api.supports_recentre()
+        assert not api.command("recentre")["ok"]
+        api._desktop_active = True
+        model.raw_point = [0.1, 0.9]
+        wait_for(lambda: api.desktop_sample()[1][1] is not None)
+        assert api.desktop_sample()[1][1] == pytest.approx((0.5, 0.5), abs=0.02)
+        assert api.drain_eye_points() is None
+        assert not api.select_control("mode", "head")
+        wait_for(lambda: model.modes[-1] == "off")
+        assert api.supports_recentre()
+        assert not api.select_control("mode", "eye")
+        assert api.select_control("mode", "hybrid")
+        assert api.snapshot()["calibration_kind"] == "full"
+        wait_for(lambda: api.snapshot()["eye_status"] == "ready")
+        stages, state = calibrate(api)
+        assert stages == ["head", "eye"] and state["hybrid_calibrated"]
+        assert state["control_mode"] == "hybrid"
+        assert api._eye_mapping.report["nose_round_points"] == 13
+        assert api._pure_mapping.report["nose_round_points"] == 0
+        api._desktop_active = True
+        for mode in ("eye", "head", "hybrid"):
+            assert not api.select_control("mode", mode)
+            assert api.control_mode == mode
+        assert api.select_control("calibration", "eye")
+        wait_for(lambda: api.snapshot()["eye_status"] == "ready")
+        stages, state = calibrate(api)
+        assert stages == ["eye"] and state["hybrid_calibrated"]
+        assert api._eye_mapping.report["nose_round_points"] == 13
+        pure = api._pure_mapping
+        api._desktop_active = True
+        assert api.select_control("calibration", "head")
+        stages, state = calibrate(api)
+        assert stages == ["head"] and state["eye_calibrated"]
+        assert api._pure_mapping is pure and not state["hybrid_calibrated"]
+        assert api._eye_mode() == "off"
+        api.command("geometry", {"geometry": [1200, 800, 0, 0, 2]})
+        state = api.snapshot()
+        assert not state["head_calibrated"] and not state["eye_calibrated"]
+    finally:
+        api.close()
+
+
+def test_cancel_and_failed_refit_keep_previous_controls(monkeypatch, tmp_path):
+    api, model = start(monkeypatch, tmp_path, eye_assist=True)
+    try:
+        calibrate(api)
+        original = api._pure_mapping, api._eye_mapping
+        for kind in ("head", "eye", "full"):
+            api._desktop_active = True
+            assert api.select_control("calibration", kind)
+            if kind != "head":
+                wait_for(lambda: api.snapshot()["eye_status"] == "ready")
+            calibrate(api, until="calibration")
+            api.command("pause")
+            state = api.snapshot()
+            assert state["phase"] == "ready" and state["head_calibrated"]
+            assert state["hybrid_calibrated"] and state["control_mode"] == "hybrid"
+            assert (api._pure_mapping, api._eye_mapping) == original
+
+        def rejected(*args):
+            raise ValueError("fit rejected")
+
+        model.fit = rejected
+        api._desktop_active = True
+        api.select_control("calibration", "head")
+        _, state = calibrate(api)
+        assert state["desktop_error"] == "fit rejected" and state["camera"] == "ready"
+        assert state["head_calibrated"] and state["hybrid_calibrated"]
+        assert (api._pure_mapping, api._eye_mapping) == original
+    finally:
+        api.close()
+
+
+def test_switch_discards_pending_input_and_pre_switch_gaze(tmp_path):
+    api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=tmp_path / "prefs")
+    api._camera = "ready"
+    api._desktop_active = api._head_valid = api._session.calibrated = True
+    api._pure_mapping = SimpleNamespace(predict=lambda row: np.array(row[:2]))
+    api._eye_points.append((1, (0, 0)))
+    api._eye_samples.append((1, 1, 1))
+    api._recentre_requested = True
+    api._desktop_frame = (1, [0, 0], False, [], [])
+    assert not api.select_control("mode", "eye")
+    assert not api._recentre_requested and not api._eye_points and not api._eye_samples
+    assert api._desktop_frame[1] is None
+    model = SimpleNamespace(eye_status="ready", eye_results=[(1, [0.9, 0.9])])
+    api._take_eyes(model, api._session.token)
+    assert api._pure_frame == (0, None)
+    model.eye_results = [(time.monotonic(), [0.1, 0.3])]
+    api._take_eyes(model, api._session.token)
+    assert api._pure_frame[1] == [0.1, 0.3]
+    model.eye_status = "error"
+    api._take_eyes(model, api._session.token)
+    assert api.control_mode == "head" and api._pure_frame == (0, None)
+
+
+def test_rejected_head_fit_keeps_worker_mapping():
+    engine = HeadEngine.__new__(HeadEngine)
+    previous = engine.mapping = object()
+    with pytest.raises(ValueError):
+        engine.fit([], [])
+    assert engine.mapping is previous
+
+
+def test_cancel_during_model_start_ignores_late_window_request(monkeypatch, tmp_path):
+    api, model = start(monkeypatch, tmp_path, eye_assist=False)
+    try:
+        calibrate(api)
+        model.status = "loading"
+        api._desktop_active = True
+        assert api.select_control("mode", "eye")
+        request = api.control_epoch
+        wait_for(lambda: api.snapshot()["eye_status"] == "loading")
+        assert api.command("pause")["ok"]
+        assert api.snapshot()["native_page"] is None
+        api._desktop_active = True
+        assert not api.command("calibrate", {"request_epoch": request})["ok"]
+        assert api.desktop_running() and api.control_mode == "head"
+        assert api._eye_mode() == "off"
+    finally:
+        api.close()
+
+
+def test_eye_failure_and_camera_restart_do_not_reuse_old_measurements(monkeypatch, tmp_path):
+    api, model = start(monkeypatch, tmp_path, eye_assist=True)
+    try:
+        calibrate(api)
+        previous = api._pure_mapping
+        api._desktop_active = True
+        assert api.select_control("calibration", "eye")
+        model.fail_in_round = True
+        _, state = calibrate(api)
+        assert state["head_calibrated"] and state["eye_calibrated"]
+        assert api._pure_mapping is previous
+        assert api.command("stop_camera")["ok"]
+        state = api.snapshot()
+        assert not state["head_calibrated"] and not state["eye_calibrated"]
+        assert not state["hybrid_calibrated"] and not api._nose_round_eyes
+    finally:
+        api.close()
+
+
+def test_eye_only_fit_does_not_require_or_create_a_nose_mapping(monkeypatch, tmp_path):
+    api, _ = start(monkeypatch, tmp_path, eye_assist=False)
+    try:
+        assert api.select_control("mode", "eye")
+        wait_for(lambda: api.snapshot()["eye_status"] == "ready")
+        stages, state = calibrate(api)
+        assert stages == ["eye"] and state["can_demo"] and state["eye_calibrated"]
+        assert not state["head_calibrated"] and not state["hybrid_calibrated"]
+        assert api.select_control("mode", "head")
+        assert api.snapshot()["calibration_kind"] == "head"
+        api.command("pause")
+        assert api.snapshot()["can_demo"] and api.control_mode == "eye"
+    finally:
+        api.close()

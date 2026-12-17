@@ -28,7 +28,7 @@ from .hold_key import R_KEY_CODE, HoldKey
 from .macos_keyboard import FocusKeyboard, WebAccessibility
 from .macos_targets import Dock, window_targets
 from .macos_theme import palette_for
-from .macos_toolbar import SCROLL_STOP_HINTS, Toolbar, nonactivating_panel
+from .macos_toolbar import MODE_LABELS, SCROLL_STOP_HINTS, Toolbar, nonactivating_panel
 from .ring_magnet import RingMagnet
 
 logger = logging.getLogger(__name__)
@@ -197,6 +197,8 @@ class MacOSDesktop:
         self.toolbar = self.ring = self.feed = None
         self.closed = False
         self.can_drag = False
+        self.control_epoch = 0
+        self.awaiting_cursor = False
         self.window_hidden_for_desktop = False
         self.escape_down = False
         self.recentre_key = HoldKey()
@@ -226,6 +228,10 @@ class MacOSDesktop:
     def handoff_to_desktop(self):
         self.window.native.orderOut_(None)
         self.window_hidden_for_desktop = True
+
+    def select_control(self, menu, choice):
+        if self.api.select_control(menu, choice):
+            self.show_app_window()
 
     def prepare(self):
         if not AX.AXIsProcessTrusted():
@@ -275,7 +281,9 @@ class MacOSDesktop:
             lambda: self.native_page("settings"),
             keyboard,
             recentre=(lambda: self.api.command("recentre").get("ok", False)) if head else None,
-            head_mode=head,
+            head_mode=self.api._model_name == "head",
+            select_control=self.select_control if self.api._model_name == "head" else None,
+            control_mode=self.api.control_mode,
             theme=theme,
             switch_workspace=open_mission_control,
             reduced_motion=lambda: self.api_pref("reduced_motion", False),
@@ -283,8 +291,14 @@ class MacOSDesktop:
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
             wake_web=self.wake_web,
         )
+        self.control_epoch = self.api.control_epoch
+        self.awaiting_cursor = self.api._model_name == "head"
+        if self.api.control_mode == "eye" and self.api._eye_status != "ready":
+            self.toolbar.show_hint("Göz modeli hazırlanıyor…\nÇıkmak için Esc.")
         self.gestures.reset()
-        self.wink_point = None
+        self.recentre_key = HoldKey()
+        self.wink_point = self.smile_point = self.hold_started = None
+        self.hold_release = 0
         self.cursor_trail.clear()
         self.feed = PreviewFeed(MacOSAccessibility())
         self.dock_stop = threading.Event()
@@ -314,7 +328,7 @@ class MacOSDesktop:
                     values.clear()
             stop.wait(0.22)
 
-    def stop(self):
+    def stop(self, *, switching=False):
         if self.toolbar:
             self.toolbar.release_drag()
         self.web_accessibility.disable_all()
@@ -333,7 +347,7 @@ class MacOSDesktop:
         self.aim.reset()
         self.cursor.reset()
         self.magnet.reset()
-        if self.window_hidden_for_desktop and not self.closed:
+        if self.window_hidden_for_desktop and not self.closed and not switching:
             self.show_app_window()
 
     def display(self, now, aim, assisted, *, dragging=False):
@@ -562,8 +576,28 @@ class MacOSDesktop:
         tracked = desktop_point(normalized, self.viewport, self.size) if valid else None
         raw = None if closed else tracked
         self.last_stamp, self.last_valid = stamp, valid
+        if self.awaiting_cursor:
+            # Consume expressions held across the switch without dispatching them.
+            self.gestures.feed(self.api.drain_eye_samples())
+            if raw is None or self.gestures.pending or self.gestures.active:
+                return
+            self.gestures.reset()
+            # Glide from the physical cursor, even after a long model startup.
+            self.last_cursor = self.mouse_location()
+            self.cursor.update(now, self.last_cursor)
+            self.awaiting_cursor = False
+            self.toolbar.show_hint(f"{MODE_LABELS[self.api.control_mode]} kontrolü")
+            return
         self.can_drag = raw is not None and not self.toolbar.paused
         was_dragging = self.toolbar.drag_up is not None
+        if self.toolbar.control_mode == "eye" and tracked is None:
+            self.api.drain_eye_samples()
+            self.gestures.reset()
+            self.smile_point = self.wink_point = None
+            self.toolbar.release_drag()
+            self.toolbar.tick(stamp, now, None, False, self.last_cursor)
+            self.toolbar.desktop_gaze(stamp, None, False, False, None)
+            return
         self.eye_gestures(rest[0] if rest else None)
         if was_dragging and self.toolbar.drag_up is None:
             return
@@ -592,6 +626,8 @@ class MacOSDesktop:
                 self.display(now, aim, aim, dragging=True)
             return
         owned = self.toolbar.tick(stamp, now, point, closed is True, self.last_cursor)
+        if self.control_epoch != self.api.control_epoch:
+            return
         if self.ring_palette is not self.toolbar.palette:
             self.ring_palette = self.toolbar.palette
             self.ring_layer.setBorderColor_(self.ring_palette.accent.CGColor())
@@ -673,6 +709,8 @@ class MacOSDesktop:
                         self.api.command("desktop_stop")
                         self.stop()
                     else:
+                        if self.toolbar and self.control_epoch != self.api.control_epoch:
+                            self.stop(switching=True)
                         if self.toolbar is None:
                             self.prepare()
                         if self.api.take_desktop_handoff():

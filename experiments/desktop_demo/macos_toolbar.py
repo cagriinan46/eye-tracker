@@ -28,6 +28,18 @@ logger = logging.getLogger(__name__)
 
 RECENTRE = ("recentre", "Kafa ortala", "dot.viewfinder")
 WORKSPACE_SWITCH = ("switch_workspace", "Mission Control", "rectangle.3.group")
+MODE_LABELS = {"head": "Baş", "eye": "Göz", "hybrid": "Hibrit"}
+CONTROL = ("control", "Kontrol yöntemi", "switch.2")
+METHODS = (
+    ("mode-head", "Baş kontrolü", "person.fill"),
+    ("mode-eye", "Göz kontrolü", "eye"),
+    ("mode-hybrid", "Hibrit kontrol", "person.crop.circle"),
+)
+CALIBRATIONS = (
+    ("calibration-head", "Baş kalibrasyonu", "person.fill"),
+    ("calibration-eye", "Göz kalibrasyonu", "eye"),
+    ("calibration-full", "Tam kalibrasyon", "viewfinder"),
+)
 COMMANDS = (
     ("left", "Sol tık", "cursorarrow.click"),
     ("right", "Sağ tık", "contextualmenu.and.cursorarrow"),
@@ -36,6 +48,7 @@ COMMANDS = (
     ("precise", "Hassas imleç", "scope"),
     ("keyboard", "Klavye", "keyboard"),
     ("dictation", "Türkçe dikte", "mic"),
+    CONTROL,
     ("calibrate", "Kalibrasyon", "viewfinder"),
     RECENTRE,
     ("settings", "Ayarlar", "gearshape"),
@@ -177,6 +190,8 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    control_mode = "head"
+    select_control = None
     drag_up = drag_point = drag_closed_at = None
     wake_web = None
     reveal_point = None
@@ -196,6 +211,8 @@ class Toolbar:
         mouth_scroll=lambda: False,
         switch_workspace=None,
         wake_web=None,
+        select_control=None,
+        control_mode="head",
     ):
         self.scroll_stop_hint = scroll_stop_hint
         # Issue #176: asks a Chromium page under a point to expose its content.
@@ -209,7 +226,9 @@ class Toolbar:
         self.recentre = recentre
         self.head_mode = head_mode
         self.switch_workspace = switch_workspace
-        optional = {RECENTRE: recentre, WORKSPACE_SWITCH: switch_workspace}
+        self.select_control = select_control
+        self.control_mode = control_mode
+        optional = {RECENTRE: recentre, WORKSPACE_SWITCH: switch_workspace, CONTROL: select_control}
         self.commands = tuple(item for item in COMMANDS if optional.get(item, True) is not None)
         self.recentre_at = self.reveal_after = self.head_scroll = None
         self.head_scroll_pending = self.face_holding = False
@@ -367,7 +386,7 @@ class Toolbar:
         if expanded:
             self.rail_heading = self.label(
                 self.rail_column,
-                "Komutlar",
+                MODE_LABELS[self.control_mode] if self.select_control else "Komutlar",
                 ((13, height - 29), (90, 19)),
                 12,
                 self.palette.muted,
@@ -557,10 +576,9 @@ class Toolbar:
             )
         self.rail_progress.setHidden_(not key)
 
-    def render(self, title, subtitle, commands, icons=None):
+    def render(self, title, subtitle, commands, icons=None, *, columns=2):
         self.hover = None
         self.progress_mark = -1
-        columns = 2
         rows = math.ceil(len(commands) / columns)
         top = 101
         tile_height = max(48, min(81, (self.height - top - 30) // max(1, rows) - 8))
@@ -582,7 +600,7 @@ class Toolbar:
         )
         self.rows = {}
         self.rects = {}
-        tile_width = (WIDTH - 32 - gap) / columns
+        tile_width = (WIDTH - 32 - gap * (columns - 1)) / columns
         for index, (key, label, icon) in enumerate(commands):
             row, column = divmod(index, columns)
             x = 16 + column * (tile_width + gap)
@@ -951,15 +969,46 @@ class Toolbar:
         self.rail_slide = None
         self.render_rail()
 
+    def control_menu(self, key):
+        self.cancel_mode()
+        self.keyboard.stow()
+        self.hide()
+        self.recentre_at = self.reveal_after = None
+        self.key_dwell.reset()
+        self.rail_dwell.reset()
+        if key == "control":
+            options = tuple(
+                (
+                    name,
+                    title,
+                    "checkmark.circle.fill" if name == "mode-" + self.control_mode else icon,
+                )
+                for name, title, icon in METHODS
+            )
+            title = "Kontrol yöntemi"
+            subtitle = "İşaretli yöntem etkin."
+        else:
+            options = CALIBRATIONS
+            title = "Kalibrasyon"
+            subtitle = "Tam kalibrasyonda önce baş, sonra göz turu yapılır."
+        self.render(title, subtitle, options + (("cancel", "Kapat", "xmark"),), columns=1)
+        self.open()
+
     def command(self, key):
+        if self.paused and key != "pause":
+            return
+        if key.startswith(("mode-", "calibration-")) and self.select_control:
+            self.release_drag()
+            self.cancel_mode()
+            self.hide()
+            self.select_control(*key.split("-", 1))
+            return
         if self.drag_up is not None:
             if key not in ("drag", "pause"):
                 return
             self.release_drag()
             if key == "drag":
                 return
-        if self.paused and key != "pause":
-            return
         if key == "menu":
             self.set_rail_expanded(not self.rail_expanded)
             return
@@ -969,7 +1018,9 @@ class Toolbar:
             (left, bottom), (width, height) = self.rects[key]
             origin, _ = self.last_frame
             self.blocked_rect = ((origin[0] + left, origin[1] + bottom), (width, height))
-        if key in ("left", "right", "drag", "precise", "scroll"):
+        if key in ("control", "calibrate") and self.select_control:
+            self.control_menu(key)
+        elif key in ("left", "right", "drag", "precise", "scroll"):
             self.start_mode(key)
         elif key == "pause":
             self.paused = not self.paused

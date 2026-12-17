@@ -161,7 +161,10 @@ class CameraModel:
         return r["captured"], r["features"], r["point"], r["preview"]
 
     def fit(self, features, labels):
-        return self._request("fit", features=features.tolist(), labels=labels.tolist())["error"]
+        result = self._request("fit", features=features.tolist(), labels=labels.tolist())
+        if "fit_error" in result:
+            raise ValueError(result["fit_error"])
+        return result["error"]
 
     def reset_filter(self):
         self._request("reset")

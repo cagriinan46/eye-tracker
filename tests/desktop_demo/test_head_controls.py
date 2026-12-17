@@ -573,6 +573,7 @@ def native_rail(monkeypatch):
         lambda: None,
         SimpleNamespace(stow=lambda: None),
         recentre=lambda: True,
+        select_control=lambda menu, choice: None,
         switch_workspace=lambda: True,
     )
 
@@ -602,6 +603,7 @@ def test_open_rail_stays_open_until_closed_or_a_command_is_selected(native_rail)
         "precise",
         "keyboard",
         "dictation",
+        "control",
         "calibrate",
         "recentre",
         "settings",
@@ -1328,3 +1330,63 @@ def test_drag_action_can_be_saved_for_each_gesture(tmp_path):
     assert api.command("preferences", actions)["ok"]
     saved = DesktopAPI(preferences_path=path).snapshot()["preferences"]
     assert all(saved[key] == "drag" for key in actions)
+
+
+def test_control_submenus_use_existing_panel_and_cancel_safely(native_rail):
+    bar = native_rail
+    selected = []
+    bar.select_control = lambda *args: selected.append(args)
+    bar.reduced_motion = lambda: True
+    bar.recentre_at = bar.reveal_after = 12
+    bar.command("control")
+    assert bar.visible and list(bar.rects) == ["mode-head", "mode-eye", "mode-hybrid", "cancel"]
+    assert bar.recentre_at is bar.reveal_after is None
+    bar.command("cancel")
+    assert not bar.visible and not selected
+    bar.command("calibrate")
+    assert list(bar.rects) == ["calibration-head", "calibration-eye", "calibration-full", "cancel"]
+    bar.command("calibration-full")
+    assert not bar.visible and selected == [("calibration", "full")]
+
+
+def test_mode_change_releases_drag_and_cancels_pending_click(drag_desktop):
+    desktop, posted, _ = drag_desktop
+    bar = desktop.toolbar
+    bar.begin_drag((200, 200))
+    bar.active_mode = "left"
+    calls = []
+    bar.select_control = lambda *args: calls.append(args)
+    bar.command("mode-eye")
+    assert [event["kind"] for event in posted] == ["down", "up"]
+    assert bar.active_mode is None and calls == [("mode", "eye")]
+
+
+def test_first_fresh_point_seeds_glide_without_posting_mouse_events(drag_desktop):
+    desktop, posted, _ = drag_desktop
+    desktop.awaiting_cursor = True
+    desktop.mouse_location = lambda: (15, 30)
+    desktop.api.control_mode = "eye"
+    desktop.api.drain_eye_samples = lambda: []
+    desktop.update(12, (1, (0.8, 0.8), False, None))
+    assert desktop.awaiting_cursor
+    desktop.update(12, (12, (0.8, 0.8), False, None))
+    assert not posted and desktop.cursor.point == (15, 30)
+    assert not desktop.awaiting_cursor
+
+
+def test_method_selection_uses_panel_dwell(native_rail):
+    bar = native_rail
+    bar.keyboard.target = None
+    bar.reduced_motion = lambda: True
+    calls = []
+    bar.select_control = lambda *args: calls.append(args)
+    bar.command("menu")
+    bar.command("control")
+    (x, y), _ = bar.last_frame
+    (left, bottom), (width, height) = bar.rects["mode-eye"]
+    point = (x + left + width / 2, bar.height - y - bottom - height / 2)
+    for index in range(9):
+        bar.tick(index / 10, index / 10, point, False, point)
+    assert not calls
+    bar.tick(0.9, 0.9, point, False, point)
+    assert calls == [("mode", "eye")] and not bar.visible

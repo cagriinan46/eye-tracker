@@ -54,7 +54,7 @@ function appearance(p){
   $('suggestToggle').setAttribute('aria-checked',String(p.word_suggestions!==false));
   for(const el of document.querySelectorAll('[data-magnet]'))el.setAttribute('aria-pressed',String(el.dataset.magnet===(p.magnet_strength||'medium')));
   $('faceHoldToggle').setAttribute('aria-checked',String(p.face_hold!==false));
-  $('eyeAssistToggle').setAttribute('aria-checked',String(p.eye_assist===true));
+  $('eyeAssistToggle').setAttribute('aria-checked',String(state?.head_calibrated?state.control_mode==='hybrid':p.eye_assist===true));
   $('browserToggle').setAttribute('aria-checked',String(p.browser_fields!==false));
   document.documentElement.dataset.kbSize=p.keyboard_size||'medium';
   for(const el of document.querySelectorAll('[data-desktop-kb-size]'))el.setAttribute('aria-pressed',String(el.dataset.desktopKbSize===(p.desktop_keyboard_size||'small')));
@@ -113,7 +113,9 @@ function renderModel(name){
 const eyeIntro=s=>s.calibration_stage==='eye'&&s.phase==='calibration'&&s.index===0&&eyeIntroDone!==s.token;
 function renderEyeAssist(s){
   $('eyeAssistRow').hidden=s.model_name!=='head';
-  const on=s.model_name==='head'&&s.preferences?.eye_assist===true;
+  const on=s.model_name==='head'&&(s.calibration_kind
+    ?s.calibration_kind!=='head'
+    :s.control_mode!=='head'||(!s.head_calibrated&&s.preferences?.eye_assist===true));
   const text=!on?''
     :s.camera!=='ready'?'Göz modeli kamerayla birlikte başlar.'
     :s.eye_status==='error'?'Göz modeli çalışmadı, imleç yalnız başınla hareket eder. '+(s.eye_error||'')
@@ -126,11 +128,16 @@ function renderEyeAssist(s){
   if($('eyeBadge').textContent!==badge)$('eyeBadge').textContent=badge;
   $('eyeBadge').hidden=!badge;
   if(s.model_name==='head'){
-    const step=on?'Önce noktayı burnunla göster ve ona bak. Sonraki turda başını sabit tut, yalnız gözlerinle bak.'
+    const eyeOnly=s.control_mode==='eye';
+    $('desktopStepCopy').textContent=eyeOnly?'İmleci bakışınla yönlendir. Komutlar ekranın sağ kenarında.'
+      :'Başını hareket ettirerek imleci yönlendir. Komutlar ekranın sağ kenarında.';
+    const step=s.calibration_kind==='eye'||(!s.calibration_kind&&eyeOnly)?'Başını sabit tut ve noktayı yalnız gözlerinle izle.'
+      :on?'Önce noktayı burnunla göster ve ona bak. Sonraki turda başını sabit tut, yalnız gözlerinle bak.'
       :'Beliren noktayı burnunla göster. Nokta değişene kadar başını sabit tut.';
     const copy=document.querySelector('#stepCalibration p');
     if(copy.textContent!==step)copy.textContent=step;
-    const ready=!on?'İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.'
+    const ready=s.control_mode==='eye'?'Göz kontrolü hazır. İmleci bakışlarınla yönlendirebilirsin.'
+      :!on?'İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.'
       :s.eye_calibrated?'Hedefe bak, imleç yaklaşsın. Sonra başını az oynatarak tam yerine getir. Masaüstünde komutlar ekranın sağ kenarında.'
       :'Göz turu tamamlanmadı. İmleç yalnız baş hareketlerinle çalışır. Göz kontrolü için kalibrasyonu yenile.';
     if($('readyCopy').textContent!==ready)$('readyCopy').textContent=ready;
@@ -257,7 +264,7 @@ function render(s){
   if(s.trials.length<appliedTrial)appliedTrial=0;
   while(appliedTrial<s.trials.length){const trial=s.trials[appliedTrial++];if(trial.selected)activateControl(trial.selected);}
   if(phase==='demo'){
-    const head=s.model_name==='head';
+    const head=s.model_name==='head'&&s.control_mode!=='eye';
     $('instruction').textContent=s.paused?'Mola veriyoruz.':s.instruction||'“'+names[s.expected]+'” öğesini seç.';
     $('trialInfo').textContent=s.paused?'Hazır olduğunda Devam et düğmesine bas.':`Adım ${s.index+1} / ${s.total_trials} · `+(head?'İmleci burnunla istenen öğeye getir ve tut. Kayarsa R tuşunu basılı tut.':'İstenen öğeye bakışını sabitle.');
     $('pause').textContent=s.paused?'Devam et':'Duraklat';$('targets').classList.toggle('paused',s.paused);
@@ -286,13 +293,18 @@ function render(s){
 async function applyNativePage(name){
   if(!name||nativePageBusy)return;
   if(name==='calibration'&&!document.hasFocus())return;
+  if(name==='calibration'&&['eye','full'].includes(state.calibration_kind)&&['off','loading'].includes(state.eye_status)){
+    show('preparation');
+    page('home');
+    return;
+  }
   nativePageBusy=true;
   try{
     show('preparation');
     page(name==='calibration'?'home':name);
     if(name==='calibration'){
       await command('focus',{active:true});
-      await command('calibrate',{geometry:geometry(),variant:calibrationVariant()});
+      await command('calibrate',{geometry:geometry(),variant:calibrationVariant(),request_epoch:state.control_epoch});
     }
     await command('native_page_ready',{page:name});
   }finally{nativePageBusy=false;}
@@ -417,7 +429,7 @@ for(const el of document.querySelectorAll('[data-theme-choice]'))el.onclick=()=>
 $('motionToggle').onclick=()=>saveAppearance({reduced_motion:!state?.preferences?.reduced_motion});
 for(const el of document.querySelectorAll('[data-magnet]'))el.onclick=()=>saveAppearance({magnet_strength:el.dataset.magnet});
 $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.face_hold===false});
-$('eyeAssistToggle').onclick=()=>saveAppearance({eye_assist:state?.preferences?.eye_assist!==true});
+$('eyeAssistToggle').onclick=()=>saveAppearance({eye_assist:$('eyeAssistToggle').getAttribute('aria-checked')!=='true'});
 $('browserToggle').onclick=()=>saveAppearance({browser_fields:state?.preferences?.browser_fields===false});
 for(const el of document.querySelectorAll('[data-desktop-kb-size]'))el.onclick=()=>saveAppearance({desktop_keyboard_size:el.dataset.desktopKbSize});
 for(const el of document.querySelectorAll('[data-kb-position]'))el.onclick=()=>saveAppearance({keyboard_position:el.dataset.kbPosition});

@@ -363,6 +363,19 @@ class HeadEngine(Engine):
             snapshot["face_preview"] = points
         return snapshot
 
+    def fit(self, features, labels):
+        # The worker owns the live NOSE fit and its recentre offset. Build a
+        # candidate separately so a rejected calibration can keep both.
+        from experiments.head_pointer.desktop import RecentredMapping
+
+        previous = self.mapping
+        self.mapping = RecentredMapping(Ridge(standardize=True))
+        try:
+            return super().fit(features, labels)
+        except (ValueError, ArithmeticError, np.linalg.LinAlgError):
+            self.mapping = previous
+            raise
+
     def set_eye_mode(self, mode):
         """``off``: no gaze process exists; ``idle``: loaded; ``run``: inferring."""
         if mode == "off":
@@ -445,9 +458,14 @@ def main(fd, camera_index, preview_fd=None, model_name="unigaze", head_signal="r
                 if model_name == "head":
                     response.update(engine.eye_report())
             elif command == "fit":
-                response = dict(
-                    status="ok", error=engine.fit(request["features"], request["labels"])
-                )
+                try:
+                    response = dict(
+                        status="ok", error=engine.fit(request["features"], request["labels"])
+                    )
+                except (ValueError, ArithmeticError, np.linalg.LinAlgError) as error:
+                    if model_name != "head":
+                        raise
+                    response = dict(status="ok", fit_error=str(error))
             elif command == "reset":
                 engine.smoothing.reset()
                 response = dict(status="ok")

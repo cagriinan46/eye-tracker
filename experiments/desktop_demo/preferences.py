@@ -33,6 +33,7 @@ DEFAULTS = {
     # starts no gaze model at all.
     "eye_assist": False,
     "preferred_mode": "head",
+    "microphone": "",
     "browser_fields": True,
     "wink_sensitivity": "medium",
     "wink_right_min_ms": 250,
@@ -94,6 +95,9 @@ def validated(values):
     if values.get("keyboard_size") in ("small", "large"):
         values.setdefault("desktop_keyboard_size", values["keyboard_size"])
     result = DEFAULTS | values
+    device = result["microphone"]
+    if not isinstance(device, str) or len(device) > 256 or (device and not device.isprintable()):
+        raise ValueError("Geçersiz mikrofon.")
     if result["theme"] not in THEMES:
         raise ValueError("Geçersiz renk teması.")
     if type(result["reduced_motion"]) is not bool:

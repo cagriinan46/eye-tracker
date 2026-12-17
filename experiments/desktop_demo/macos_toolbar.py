@@ -21,8 +21,9 @@ from .confirmation import Confirmation
 from .desktop_gaze_filter import HeldDirection
 from .dictation import Dictation
 from .eye_gestures import scroll_step
-from .macos_keyboard import attribute
+from .macos_keyboard import CHROMIUM_BROWSERS, attribute
 from .macos_theme import palette_for
+from .voice import TARGETS, VoiceCommand
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ COMMANDS = (
     ("precise", "Hassas imleç", "scope"),
     ("keyboard", "Klavye", "keyboard"),
     ("dictation", "Türkçe dikte", "mic"),
+    ("voice", "Sesli komut", "waveform"),
     CONTROL,
     ("calibrate", "Kalibrasyon", "viewfinder"),
     RECENTRE,
@@ -190,6 +192,7 @@ class ScrollRepeat:
 
 
 class Toolbar:
+    voice = None
     control_mode = "head"
     select_control = None
     drag_up = drag_point = drag_closed_at = None
@@ -213,7 +216,9 @@ class Toolbar:
         wake_web=None,
         select_control=None,
         control_mode="head",
+        microphone=lambda: "",
     ):
+        self.microphone = microphone
         self.scroll_stop_hint = scroll_stop_hint
         # Issue #176: asks a Chromium page under a point to expose its content.
         self.wake_web = wake_web
@@ -344,7 +349,7 @@ class Toolbar:
 
     def render_rail(self, width=None):
         width = self.rail_width if width is None else width
-        height = RAIL_HANDLE_HEIGHT
+        height = RAIL_HANDLE_HEIGHT * (2 if self.paused else 1)
         expanded = self.rail_expanded and not self.paused
         self.rail_panel_expanded = expanded
         if expanded:
@@ -382,6 +387,13 @@ class Toolbar:
         self.rail_view.addSubview_(self.rail_handle)
         self.rail_items[key] = self.rail_handle
         self.rail_rects[key] = rect
+
+        if self.paused:
+            rect = ((0, RAIL_HANDLE_HEIGHT), (width, RAIL_HANDLE_HEIGHT))
+            button = self.button("voice", "Sesli komut", "waveform", rect, rail=True)
+            self.rail_view.addSubview_(button)
+            self.rail_items["voice"] = button
+            self.rail_rects["voice"] = rect
 
         if expanded:
             self.rail_heading = self.label(
@@ -495,6 +507,7 @@ class Toolbar:
         if self.rail_require_exit:
             if (
                 key in ("menu", "pause")
+                or (self.paused and key == "voice")
                 or pointer_key == "menu"
                 or self.on_rail_activation_edge(point)
                 or self.on_rail_activation_edge(cursor)
@@ -753,10 +766,13 @@ class Toolbar:
             self.show_hint(text)
 
     def dictate(self):
+        if self.voice:
+            return
         target = self.keyboard.focused()
         if target is None:
             self.message("Önce yazılabilir bir metin alanına tıkla.")
             return
+        self.dictation.device = self.microphone()
         recording = self.dictation.start(target)
         self.message(
             "Dinleniyor. Bitirmek için Dikte’yi tekrar seç."
@@ -994,7 +1010,135 @@ class Toolbar:
         self.render(title, subtitle, options + (("cancel", "Kapat", "xmark"),), columns=1)
         self.open()
 
+    def start_voice(self):
+        if (
+            self.drag_up is not None
+            or self.active_mode
+            or self.dictation.busy
+            or not self.results.empty()
+        ):
+            self.show_hint("Önce etkin işlemi bitir.")
+            return
+        app = UI.NSWorkspace.sharedWorkspace().frontmostApplication()
+        if not app:
+            self.show_hint("Etkin uygulama bulunamadı.")
+            return
+        self.recentre_at = self.reveal_after = None
+        self.cancel_mode()
+        self.key_dwell.reset()
+        self.rail_expanded = False
+        self.home()
+        self.voice = VoiceCommand(self.microphone(), app.processIdentifier(), time.monotonic())
+        self.voice.can_recentre = self.recentre is not None and self.control_mode != "eye"
+        self.voice_status = None
+        self.voice_left_rail = False
+
+    def cancel_voice(self, reason="Sesli komut iptal edildi."):
+        if self.voice:
+            self.voice.cancel(reason)
+            self.voice = None
+            self.mark(None, None)
+            self.rail_dwell.reset()
+            self.rail_require_exit = True
+            self.show_hint(reason)
+
+    def poll_voice(self, now, stamp, point):
+        request = self.voice
+        app = UI.NSWorkspace.sharedWorkspace().frontmostApplication()
+        pid = app.processIdentifier() if app else None
+        if point is not None:
+            x, y = point
+            if x < self.width - RAIL_COLUMN_WIDTH:
+                self.voice_left_rail = True
+            over_hint = (
+                self.width - self.rail_width - 272 <= x <= self.width - self.rail_width - 12
+                and abs(y - self.height / 2) <= 35
+            )
+            if (
+                not self.voice_left_rail
+                or over_hint
+                or self.hit_test(point, (self.rail_origin, self.rail_size), {})[0]
+            ):
+                point = None
+        result = request.poll(now, stamp, pid, self.paused, point)
+        if request.done:
+            self.voice = None
+            self.mark(None, None)
+            self.rail_dwell.reset()
+            self.rail_require_exit = True
+            if result:
+                self.execute_voice(*result, app)
+            else:
+                self.show_hint(request.status)
+            return
+        if request.status != self.voice_status:
+            self.voice_status = request.status
+            self.show_hint(request.status)
+        self.mark(request.anchor, "armed")
+
+    def execute_voice(self, action, point, app):
+        if self.drag_up is not None or self.active_mode or self.paused != (action == "resume"):
+            self.show_hint("Bu durumda komut kullanılamıyor.")
+            return
+        if action in TARGETS and point is not None:
+            if action in ("up", "down"):
+                self.anchor = point
+                try:
+                    self.scroll(action, 300)
+                finally:
+                    self.anchor = None
+            else:
+                self.click(
+                    "right" if action == "right" else "left", point, 2 if action == "double" else 1
+                )
+            self.show_hint(TARGETS[action] + " gönderildi.")
+        elif action in ("pause", "resume"):
+            self.command("pause")
+            self.show_hint("Duraklatıldı." if self.paused else "Kontrol devam ediyor.")
+        elif action == "recentre":
+            if self.recentre is None or self.control_mode == "eye":
+                self.show_hint("Kafa ortalama baş ve hibrit modda çalışır.")
+            else:
+                self.show_hint("Kafa ortalandı." if self.recentre() else "Ortalanamadı.")
+        elif action == "keyboard_open":
+            if self.keyboard.target is not None:
+                self.show_hint("Klavye zaten açık.")
+            elif self.open_keyboard() and not getattr(self.keyboard, "free", False):
+                self.show_hint("Klavye açıldı.")
+        elif action == "keyboard_close":
+            self.keyboard.stow()
+            self.show_hint("Klavye kapalı.")
+        elif action == "browser":
+            workspace = UI.NSWorkspace.sharedWorkspace()
+            browser = workspace.URLForApplicationToOpenURL_(
+                UI.NSURL.URLWithString_("https://example.com")
+            )
+            opened = browser and workspace.openURL_(browser)
+            self.show_hint("Tarayıcı açıldı." if opened else "Tarayıcı açılamadı.")
+        elif action in ("back", "forward", "reload"):
+            if app.bundleIdentifier() not in CHROMIUM_BROWSERS | {
+                "com.apple.Safari",
+                "org.mozilla.firefox",
+            }:
+                self.show_hint("Bu komut desteklenen bir tarayıcı gerektirir.")
+                return
+            code = {"back": 33, "forward": 30, "reload": 15}[action]
+            events = [Quartz.CGEventCreateKeyboardEvent(None, code, down) for down in (True, False)]
+            if any(event is None for event in events):
+                self.show_hint("Komut gönderilemedi.")
+                return
+            for event in events:
+                Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskCommand)
+                Quartz.CGEventPostToPid(app.processIdentifier(), event)
+            self.show_hint("Tarayıcı komutu gönderildi.")
+
     def command(self, key):
+        if self.voice:
+            self.cancel_voice()
+            return
+        if key == "voice":
+            self.start_voice()
+            return
         if self.paused and key != "pause":
             return
         if key.startswith(("mode-", "calibration-")) and self.select_control:
@@ -1421,6 +1565,9 @@ class Toolbar:
         return phase == "armed"
 
     def close(self):
+        if self.voice:
+            self.voice.cancel()
+            self.voice = None
         self.release_drag()
         self.dictation.close()
         self.keyboard.dispose()

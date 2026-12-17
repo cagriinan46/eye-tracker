@@ -71,6 +71,29 @@
     <div><label for="profileMode">Başlangıç kontrol yöntemi</label><p>Yeni oturumun ilk kalibrasyonunda kullanılır.</p></div>
     <select id="profileMode" class="gesture-select"><option value="head">Baş kontrolü</option><option value="eye">Göz kontrolü</option><option value="hybrid">Hibrit kontrol</option></select>
   </div>
+  <div class="setting-row">
+    <div><h3>Kişisel hareket testi</h3><p>Yüzünü dinlendir, ardından altı hareketi üçer kez dene. Test sırasında masaüstü kontrolü durur.</p></div>
+    <button id="movementStart" class="quiet">Testi başlat</button>
+  </div>
+  <div id="movementResults" hidden>
+    <h3>Son hareket testi</h3>
+    <p>Algılanan tekrarlar, ortanca süre ve 4 saniyelik nötr ölçümdeki tetiklemeler</p>
+    <div id="movementRows"></div>
+    <ul id="movementReasons"></ul>
+    <div class="actions">
+      <button id="movementApply" class="primary">Önerileri etkin profile uygula</button>
+      <button id="movementUndo" class="quiet">Son uygulamayı geri al</button>
+    </div>
+  </div>
+  <dialog id="movementDialog" aria-labelledby="movementTitle">
+    <div aria-live="polite"><h2 id="movementTitle"></h2><p id="movementCue"></p></div>
+    <p id="movementError" role="alert"></p>
+    <div class="actions">
+      <button id="movementFinish" class="primary">Sonuçları kaydet ve göster</button>
+      <button id="movementSkip" class="quiet">Bu hareketi atla</button>
+      <button id="movementCancel" class="quiet">Testi iptal et</button>
+    </div>
+  </dialog>
   <p id="profileStatus" role="status"></p>
 </section>
 <section class="setting-section theme-section">

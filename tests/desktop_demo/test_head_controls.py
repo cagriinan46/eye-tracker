@@ -603,6 +603,7 @@ def test_open_rail_stays_open_until_closed_or_a_command_is_selected(native_rail)
         "precise",
         "keyboard",
         "dictation",
+        "voice",
         "control",
         "calibrate",
         "recentre",
@@ -1390,3 +1391,18 @@ def test_method_selection_uses_panel_dwell(native_rail):
     assert not calls
     bar.tick(0.9, 0.9, point, False, point)
     assert calls == [("mode", "eye")] and not bar.visible
+
+
+def test_paused_voice_requires_exit_to_listen_again(native_rail):
+    bar = native_rail
+    bar.command("pause")
+    calls = []
+    bar.start_voice = lambda: calls.append("listen")
+    point = (1130, 370)
+    for i in range(16):
+        bar.update_rail(i / 10, i / 10, point, None, True)
+    assert not calls
+    bar.update_rail(2, 2, (500, 300), None, True)
+    for i in range(16):
+        bar.update_rail(3 + i / 10, 3 + i / 10, point, None, True)
+    assert calls == ["listen"] and bar.paused

@@ -291,6 +291,7 @@ class MacOSDesktop:
             mouth_scroll=lambda: self.api.wink_actions().get("mouth_open") == "scroll",
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
             wake_web=self.wake_web,
+            microphone=lambda: self.api_pref("microphone", ""),
         )
         self.control_epoch = self.api.control_epoch
         self.awaiting_cursor = self.api._model_name == "head"
@@ -574,6 +575,44 @@ class MacOSDesktop:
             head_only=toolbar.head_scroll is not None or toolbar.head_scroll_pending,
         )
 
+    def update_voice(self, now, stamp, normalized, raw):
+        bar = self.toolbar
+        self.api.drain_eye_samples()
+        self.gestures.reset()
+        self.wink_point = self.smile_point = None
+        bar.face_holding = False
+        self.magnet.reset()
+        self.last_sample = self.assisted = None
+        if (
+            not 0 <= now - stamp <= 0.3
+            or desktop_point(normalized, self.viewport, self.size) is None
+        ):
+            bar.cancel_voice("Yüz takibi kesildi. Komut iptal edildi.")
+            return
+        if any(Quartz.CGEventSourceButtonState(HID, button) for button in (0, 1, 2)):
+            bar.cancel_voice()
+            return
+        if raw is None:
+            bar.voice.anchor = None
+            if now >= bar.voice.deadline:
+                bar.cancel_voice()
+            return
+        point = self.fixation.update(stamp, raw)
+        aim = self.aim.update(now, point) if point is not None else None
+        if aim is not None and not bar.paused:
+            self.display(now, aim, aim)
+        # Serialize the final profile/desktop check and dispatch with profile changes.
+        with self.api._lock:
+            if (
+                self.control_epoch != self.api.control_epoch
+                or self.closed
+                or not self.api.desktop_running()
+                or self.api._closed
+            ):
+                bar.cancel_voice()
+                return
+            bar.poll_voice(now, stamp, self.last_cursor if aim is not None else None)
+
     def update(self, now, frame):
         stamp, normalized, closed, blink_samples, *rest = frame
         valid = 0 <= now - stamp <= 0.3 and closed is not None
@@ -591,6 +630,9 @@ class MacOSDesktop:
             self.cursor.update(now, self.last_cursor)
             self.awaiting_cursor = False
             self.toolbar.show_hint(f"{MODE_LABELS[self.api.control_mode]} kontrolü")
+            return
+        if getattr(self.toolbar, "voice", None):
+            self.update_voice(now, stamp, normalized, raw)
             return
         self.can_drag = raw is not None and not self.toolbar.paused
         was_dragging = self.toolbar.drag_up is not None
@@ -695,13 +737,23 @@ class MacOSDesktop:
                 logger.info("main loop gap %.1f s (another window or a slow call)", gap)
         self.last_tick = started_tick
         try:
-            if getattr(self.api, "supports_recentre", lambda: False)():
+            if (
+                not getattr(self.toolbar, "voice", None)
+                and getattr(self.api, "supports_recentre", lambda: False)()
+            ):
                 held = bool(Quartz.CGEventSourceKeyState(HID, R_KEY_CODE))
                 if self.recentre_key.update(time.monotonic(), held):
                     result = self.api.command("recentre")
                     if not result.get("ok"):
                         logger.info("Recentre ignored: %s", result.get("message"))
             reading = self.api.desktop_sample()
+            if (
+                reading is None
+                and self.toolbar
+                and getattr(self.toolbar, "voice", None)
+                and started_tick - self.last_stamp > 0.3
+            ):
+                self.toolbar.cancel_voice("Takip kesildi. Komut iptal edildi.")
             if reading is None and self.toolbar is not None and self.toolbar.drag_up is not None:
                 if started_tick - self.last_stamp > 0.3:
                     self.toolbar.release_drag()

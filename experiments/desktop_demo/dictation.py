@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 from experiments.unigaze.settings import PYTHON
@@ -24,17 +25,26 @@ CHECKPOINT_SHA256 = {
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 
 
-def microphone():
+def microphones():
     listing = subprocess.run(
         [FFMPEG, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
         capture_output=True,
         text=True,
         timeout=6,
     ).stderr.partition("AVFoundation audio devices:")[2]
-    match = re.search(r"\[(\d+)\]\s+.*MacBook", listing)
-    if not match:
-        raise RuntimeError("MacBook mikrofonu bulunamadı.")
-    return match[1]
+    return [(index, name.strip()) for index, name in re.findall(r"\[(\d+)\]\s+([^\r\n]+)", listing)]
+
+
+def microphone(selected=""):
+    devices = microphones()
+    if selected:
+        matches = [index for index, name in devices if name == selected]
+        if len(matches) != 1:
+            raise RuntimeError("Seçili mikrofon bulunamadı veya aynı adlı cihazlar var.")
+        return matches[0]
+    if not devices:
+        raise RuntimeError("Mikrofon bulunamadı.")
+    return next((index for index, name in devices if "MacBook" in name), devices[0][0])
 
 
 def _local_checkpoints():
@@ -86,17 +96,25 @@ def transcribe_audio(audio):
 
 
 class Dictation:
-    def __init__(self, results):
+    def __init__(self, results, *, seconds=10):
+        self.seconds = seconds
+        self.device = ""
+        self.phase = "idle"
         self.results = results
         self.stop = threading.Event()
         self.cancelled = threading.Event()
         self.process = None
         self.thread = None
 
+    @property
+    def busy(self):
+        return self.thread is not None and self.thread.is_alive()
+
     def start(self, target):
-        if self.thread is not None and self.thread.is_alive():
+        if self.busy:
             self.stop.set()
             return False
+        self.phase = "opening"
         self.stop.clear()
         self.cancelled.clear()
         self.thread = threading.Thread(target=self._run, args=(target,), daemon=True)
@@ -106,7 +124,9 @@ class Dictation:
     def _run(self, target):
         try:
             _local_checkpoints()
-            mic = microphone()
+            mic = microphone(self.device)
+            if self.cancelled.is_set():
+                return
             self.process = subprocess.Popen(
                 [
                     FFMPEG,
@@ -118,7 +138,7 @@ class Dictation:
                     "-i",
                     f":{mic}",
                     "-t",
-                    "10",
+                    str(self.seconds),
                     "-ac",
                     "1",
                     "-ar",
@@ -131,12 +151,18 @@ class Dictation:
                 stderr=subprocess.PIPE,
                 stdin=subprocess.DEVNULL,
             )
+            self.phase = "listening"
+            deadline = time.monotonic() + self.seconds + 2
             while True:
                 try:
                     audio, error = self.process.communicate(timeout=0.15)
                     break
                 except subprocess.TimeoutExpired:
-                    if self.cancelled.is_set() or self.stop.is_set():
+                    if (
+                        self.cancelled.is_set()
+                        or self.stop.is_set()
+                        or time.monotonic() >= deadline
+                    ):
                         self.process.send_signal(signal.SIGINT)
                         audio, error = self.process.communicate(timeout=3)
                         break
@@ -144,6 +170,7 @@ class Dictation:
                 return
             if not audio and error:
                 raise RuntimeError("Mikrofon açılamadı. macOS mikrofon iznini kontrol et.")
+            self.phase = "processing"
             result = subprocess.run(
                 [str(PYTHON), "-m", "experiments.desktop_demo.dictation"],
                 input=audio,

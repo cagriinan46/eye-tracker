@@ -265,6 +265,16 @@ class DesktopAPI:
         elif self._session.phase == "ready":
             self._session.transition("preparation")
 
+    def list_microphones(self):
+        from subprocess import TimeoutExpired
+
+        from .dictation import microphones
+
+        try:
+            return [name for _, name in microphones()]
+        except (OSError, TimeoutExpired):
+            return []
+
     def _poll_app_dictation(self, keyboard):
         if keyboard.dictation_requests != self._dictation_seen:
             self._dictation_seen = keyboard.dictation_requests
@@ -273,6 +283,7 @@ class DesktopAPI:
 
                 self._dictation = Dictation(self._dictation_results)
             keyboard.dictation_error = None
+            self._dictation.device = self._preferences["microphone"]
             started = self._dictation.start("app")
             keyboard.dictation_status = "listening" if started else "processing"
         try:

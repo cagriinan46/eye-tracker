@@ -29,6 +29,7 @@ function show(section){
 }
 function page(name){
   activePage=name;
+  if(name==='settings')refreshMicrophones();
   for(const key of Object.keys(pageLabels))$(key+'Page').classList.toggle('hidden',key!==name);
   for(const el of document.querySelectorAll('[data-page]')){
     const selected=el.dataset.page===name;
@@ -126,6 +127,44 @@ $('movementCancel').onclick=()=>movementAction('cancel');
 $('movementDialog').oncancel=e=>{e.preventDefault();movementAction('cancel');};
 $('movementApply').onclick=()=>movementAction('apply',{id:state.assessment.id});
 $('movementUndo').onclick=()=>movementAction('undo',{id:state.movement_undo});
+let micNames=null,micRequest=0,micKey='';
+async function refreshMicrophones(){
+  if(!api)return;
+  const request=++micRequest;
+  $('micStatus').textContent='Mikrofonlar aranıyor…';
+  try{
+    const names=await api.list_microphones();
+    if(request!==micRequest)return;
+    micNames=names;
+    micKey='';
+  }catch{
+    $('micStatus').textContent='Mikrofonlar listelenemedi.';
+  }
+}
+function renderMicrophones(selected){
+  if(!micNames)return;
+  const key=JSON.stringify([selected,micNames]);
+  if(key===micKey)return;
+  micKey=key;
+  const devices=new Set(micNames);
+  if(selected)devices.add(selected);
+  const options=[new Option('Otomatik','')];
+  for(const name of devices){
+    const option=new Option(name,name);
+    option.disabled=micNames.filter(n=>n===name).length!==1;
+    options.push(option);
+  }
+  $('microphone').replaceChildren(...options);
+  $('microphone').value=selected;
+  $('micStatus').textContent=selected&&micNames.filter(n=>n===selected).length!==1
+    ?'Seçili mikrofon bulunamadı veya aynı adlı cihazlar var.'
+    :micNames.length?'':'Mikrofon bulunamadı.';
+}
+$('refreshMics').onclick=refreshMicrophones;
+$('microphone').onchange=async e=>{
+  await saveAppearance({microphone:e.target.value});
+  micKey='';
+};
 let profileKey='';
 function renderProfiles(s){
   const key=JSON.stringify([s.active_profile,s.profiles]);
@@ -395,6 +434,7 @@ function render(s){
   lastDesktopError=s.desktop_error;
   if(phase==='error'&&errorToken!==s.token){errorToken=s.token;notice(s.message);}
   renderProfiles(s);
+  renderMicrophones(s.preferences.microphone);
   renderMovement(s);
   appearance(s.preferences);
   renderCamera(s);

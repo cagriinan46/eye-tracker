@@ -94,6 +94,15 @@
       <button id="movementCancel" class="quiet">Testi iptal et</button>
     </div>
   </dialog>
+  <div class="setting-row">
+    <div><label for="microphone">Mikrofon</label><p>Sesli komut ve Türkçe dikte için kullanılır.</p><p id="micStatus" role="status"></p></div>
+    <div class="actions"><select class="gesture-select" id="microphone"></select><button class="quiet" id="refreshMics">Yenile</button></div>
+  </div>
+  <details>
+    <summary>Sesli komutlar</summary>
+    <p>Sağ menüden Sesli komut’u seç. Dinleniyor yazınca 4 saniye içinde tek komut söyle. Tıklama ve kaydırma için komut tanındığında imleci hedefte 1,2 saniye sabit tut.</p>
+    <p>Sol tık · Sağ tık · Çift tık · Yukarı kaydır · Aşağı kaydır · Klavyeyi aç · Klavyeyi kapat · Tarayıcıyı aç · Kafa ortala · Geri git · İleri git · Sayfayı yenile · Duraklat · Devam et</p>
+  </details>
   <p id="profileStatus" role="status"></p>
 </section>
 <section class="setting-section theme-section">

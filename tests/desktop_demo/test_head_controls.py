@@ -1532,3 +1532,97 @@ def test_aac_desktop_teardown_stops_audio_and_blocks_pointer_actions(aac_rail, m
     assert panel.closed and bar.stops and bar.aac is None
     panel.speak("Hayır")
     assert bar.spoken == ["Evet"]
+
+
+@pytest.fixture
+def context_rail(native_rail, monkeypatch):
+    module = pytest.importorskip("experiments.desktop_demo.macos_context")
+    bar = native_rail
+    bar.keyboard.target = None
+    bar.reduced_motion = lambda: True
+    bar.sent = []
+    monkeypatch.setattr(module, "post_shortcut", lambda *args: bar.sent.append(args) or True)
+    center = SimpleNamespace(addObserverForName_object_queue_usingBlock_=lambda *args: args[-1])
+    workspace = SimpleNamespace(notificationCenter=lambda: center)
+    bar.context = module.AppContext(lambda: True, workspace)
+    bar.front = module.Target(80, "com.apple.Safari", "Safari")
+    bar.queries = 0
+
+    def current():
+        bar.queries += 1
+        return bar.front
+
+    bar.context.current = current
+    bar.command("menu")
+    bar.tick(0, 0, (100, 100), False)
+    return bar
+
+
+def test_context_footer_switches_without_moving_the_main_commands(context_rail):
+    bar = context_rail
+    assert list(bar.rail_rects)[-2:] == ["pause", "context"]
+
+    def positions():
+        return [bar.rail_origin[1] + bar.rail_rects[key][0][1] for key, _, _ in bar.commands]
+
+    before = positions()
+    bar.command("context")
+    assert bar.context_open and bar.panel_title.stringValue() == "Safari"
+    bar.command("context")
+    assert not bar.visible
+    bar.command("context")
+    bar.front = None
+    bar.context.observer(None)
+    bar.tick(0.1, 0.1, (100, 100), False)
+    assert not bar.visible and "context" not in bar.rail_rects
+    assert positions() == before
+    for i in range(2, 20):
+        bar.tick(i / 10, i / 10, (100, 100), False)
+    assert bar.queries == 2
+
+
+def test_context_switch_cancels_dwell_and_requires_reentry(context_rail):
+    bar = context_rail
+    bar.command("context")
+    old = next(iter(bar.rects))
+    (x, y), _ = bar.last_frame
+    (left, bottom), (width, height) = bar.rects[old]
+    point = (x + left + width / 2, bar.height - y - bottom - height / 2)
+    for i in range(1, 9):
+        bar.tick(i / 10, i / 10, point, False)
+    assert bar.dwell.progress > 0
+    bar.front = type(bar.front)(81, "com.apple.finder", "Finder")
+    bar.context.observer(None)
+    for i in range(9, 24):
+        bar.tick(i / 10, i / 10, point, False)
+    bar.command(old)
+    assert bar.panel_title.stringValue() == "Finder" and not bar.sent
+    bar.tick(2.4, 2.4, (100, 100), False)
+    for i in range(25, 33):
+        bar.tick(i / 10, i / 10, point, False)
+    bar.tick(3.3, 3.3, None, False)
+    assert not bar.dwell.target
+    for i in range(34, 44):
+        bar.tick(i / 10, i / 10, point, False)
+    assert bar.sent == [(81, "new-folder")]
+    assert not bar.visible and not bar.rail_expanded
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("paused", True),
+        ("drag_up", object()),
+        ("aac", object()),
+        ("voice", object()),
+        ("active_mode", "scroll"),
+        ("context_tracked", False),
+    ],
+)
+def test_context_actions_reject_conflicting_states(context_rail, field, value):
+    bar = context_rail
+    bar.command("context")
+    key = next(iter(bar.rects))
+    setattr(bar, field, value)
+    bar.command(key)
+    assert not bar.sent

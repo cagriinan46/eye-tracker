@@ -25,6 +25,7 @@ from .desktop_gaze_filter import DesktopGazeFilter
 from .eye_assist import HeadEyePointer
 from .eye_gestures import FACE_GESTURES, EyeGestures
 from .hold_key import R_KEY_CODE, HoldKey
+from .macos_context import AppContext
 from .macos_keyboard import FocusKeyboard, WebAccessibility
 from .macos_targets import Dock, window_targets
 from .macos_theme import palette_for
@@ -293,6 +294,7 @@ class MacOSDesktop:
             scroll_stop_hint=lambda: SCROLL_STOP_HINTS[self.api.scroll_stop()],
             wake_web=self.wake_web,
             microphone=lambda: self.api_pref("microphone", ""),
+            context=AppContext(self.context_available),
             phrases=lambda values=None: self.api._aac_phrases(epoch, values),
             app_dictating=lambda: self.api._dictation is not None and self.api._dictation.busy,
         )
@@ -578,6 +580,25 @@ class MacOSDesktop:
             head_only=toolbar.head_scroll is not None or toolbar.head_scroll_pending,
         )
 
+    def context_available(self):
+        reading = self.api.desktop_sample()
+        if (
+            self.closed
+            or not reading
+            or not reading[0]
+            or self.control_epoch != self.api.control_epoch
+        ):
+            return False
+        stamp, point, closed, *_ = reading[1]
+        return (
+            self.api._tracking
+            and not self.api._calibration_kind
+            and closed is False
+            and 0 <= time.monotonic() - stamp <= 0.3
+            and desktop_point(point, self.viewport, self.size) is not None
+            and not any(Quartz.CGEventSourceButtonState(HID, button) for button in (0, 1, 2))
+        )
+
     def update_voice(self, now, stamp, normalized, raw):
         bar = self.toolbar
         self.api.drain_eye_samples()
@@ -648,7 +669,7 @@ class MacOSDesktop:
             if not getattr(self.toolbar, "aac", None):
                 self.toolbar.desktop_gaze(stamp, None, False, False, None)
             return
-        if getattr(self.toolbar, "aac", None):
+        if getattr(self.toolbar, "aac", None) or getattr(self.toolbar, "context_open", False):
             self.api.drain_eye_samples()
             self.gestures.reset()
             self.smile_point = self.wink_point = self.hold_started = None

@@ -159,6 +159,11 @@ nav { display: flex; flex-direction: column; gap: 6px; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; }
 #activeProfile { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .profile-section .gesture-select { width: 240px; max-width: 100%; }
+#movementDialog { width: min(540px, 92vw); margin: auto; padding: 30px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); }
+#movementDialog::backdrop { background: rgb(0 0 0 / 65%); }
+#movementCue { margin: 22px 0; font-size: 20px; }
+#movementReasons { padding: 16px 20px; line-height: 1.6; }
+#movementResults .setting-row { padding: 8px 0; }
 .profile-section label { font-weight: 600; overflow-wrap: anywhere; }
 .profile-section .actions, #profileForm { flex-wrap: wrap; }
 .setting-row:last-child { padding-bottom: 0; }

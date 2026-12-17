@@ -17,6 +17,7 @@ from numpy.linalg import LinAlgError
 from . import perf, preferences
 from .eye_mapping import EyeMapping
 from .keyboard import Suggester
+from .movement import MovementTest
 from .protocol import Session
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,7 @@ class DesktopAPI:
         self._profiles = preferences.Profiles(self._preferences_path)
         self._preferences = self._profiles.settings
         self.profile_epoch = 0
+        self._movement = None
         # Opt-in timing aggregates (issue #145); None keeps normal runs unchanged.
         self._perf = perf.PerfRecorder(self._output, model_name) if perf_diagnostics else None
         self._suggester = None
@@ -501,6 +503,7 @@ class DesktopAPI:
             if self._session.keyboard is not None:
                 self._poll_app_dictation(self._session.keyboard)
             state = self._session.snapshot()
+            report, undo = self._profiles.assessment
             state.update(
                 camera=self._camera,
                 desktop_active=self._desktop_active,
@@ -520,6 +523,9 @@ class DesktopAPI:
                 eye_error=self._eye_error,
                 record_path=str(self._folder) if self._folder else None,
                 preferences=dict(self._preferences),
+                movement=self._movement.snapshot() if self._movement else None,
+                assessment=report,
+                movement_undo=undo["id"] if undo else None,
                 active_profile=self._profiles.active,
                 profiles=[
                     {"id": key, "name": entry["name"]}
@@ -560,6 +566,40 @@ class DesktopAPI:
         self.profile_epoch += 1
         self._invalidate_controls()
 
+    def _movement_command(self, action, payload, now):
+        if payload.get("profile_id") != self._profiles.active:
+            raise ValueError("Etkin profil değişti.")
+        test = self._movement
+        if action == "movement_start" and not test:
+            if self._camera != "ready" or not hasattr(self._active_model, "desktop_blink"):
+                raise ValueError(
+                    "Önce ana sayfadan kamerayı aç. Yüz hareketleri için baş modelini kullan."
+                )
+            if not self._focused or self._session.phase not in ("preparation", "ready", "results"):
+                raise ValueError("Önce ana sayfaya dön.")
+            self._desktop_active = self._desktop_handoff = False
+            self._native_page = None
+            self._reset_control()
+            self._movement = MovementTest(self._preferences, now)
+        elif action == "movement_skip" and test and not test.result:
+            if not test.remaining[0] or test.remaining[0] != payload.get("name"):
+                raise ValueError("Geçerli hareketi seç.")
+            test.advance(now, skip=True)
+        elif action == "movement_cancel" and test:
+            self._movement = None
+            self._reset_control()
+        elif action == "movement_finish" and test and test.result:
+            self._profiles.update("movement_save", test.result)
+            self._movement = None
+            self._reset_control()
+        elif action in ("movement_apply", "movement_undo") and not test:
+            self._profiles.update(action, payload)
+            self._preferences = self._profiles.settings
+            self._reset_control()
+        else:
+            raise ValueError("Hareket testi adımı geçersiz.")
+        return {"ok": True}
+
     def command(self, action, payload=None):
         payload = payload or {}
         try:
@@ -568,6 +608,22 @@ class DesktopAPI:
                     raise ValueError("Uygulama kapalı.")
                 now = time.monotonic()
                 s = self._session
+                if action.startswith("movement_"):
+                    try:
+                        return self._movement_command(action, payload, now)
+                    except OSError:
+                        return {
+                            "ok": False,
+                            "message": "Hareket ayarları kaydedilemedi. Tekrar dene.",
+                        }
+                if self._movement:
+                    if action in ("stop_camera", "home", "pause") or (
+                        action == "focus" and not payload["active"]
+                    ):
+                        self._movement = None
+                        self._reset_control()
+                    elif action not in ("geometry", "focus", "native_page_ready"):
+                        raise ValueError("Önce hareket testini bitir.")
                 if action == "desktop_start":
                     if sys.platform != "darwin" or self._camera != "ready" or not s.calibrated:
                         raise ValueError("Masaüstü kontrolü için kalibrasyonu tamamla.")
@@ -910,7 +966,7 @@ class DesktopAPI:
                     token = self._session.token
                     epoch = self.control_epoch
                     if hasattr(model, "desktop_blink"):
-                        model.desktop_blink = self._desktop_active
+                        model.desktop_blink = self._desktop_active or self._movement is not None
                     if self._model_name == "head":
                         model.eye_mode = self._eye_mode()
                     reset_filter = self._reset_filter
@@ -976,6 +1032,12 @@ class DesktopAPI:
                         if self._native_page != "calibration":
                             self._cancel_calibration()
                         self._reset_filter = True
+                    if self._movement:
+                        if self._focused and now - self._last_ui <= 0.8:
+                            self._movement.feed(getattr(model, "eye_samples", None), now)
+                        else:
+                            self._movement.restart(now)
+                        continue
                     if self._model_name == "head":
                         self._take_eyes(model, token)
                     if token != s.token or self._reset_filter:
@@ -1103,6 +1165,7 @@ class DesktopAPI:
             if self._stop.is_set():
                 return
             with self._lock:
+                self._movement = None
                 self._camera = "error"
                 self._desktop_active = False
                 self._tracking = False

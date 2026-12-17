@@ -65,6 +65,67 @@ function appearance(p){
   for(const el of document.querySelectorAll('[data-sensitivity]'))el.setAttribute('aria-pressed',String(el.dataset.sensitivity===(p.wink_sensitivity||'medium')));
   for(const el of document.querySelectorAll('[data-time]')){const v=p[el.dataset.time]??gestureTimes[el.dataset.time][2];el.querySelector('output').textContent=(v/1000).toFixed(2).replace('.',',')+' sn';const [lo,hi]=gestureTimes[el.dataset.time],g=timeGesture(el.dataset.time),off=g!==null&&!gestureOn(p,g);el.querySelector('[data-dir="-1"]').disabled=off||v<=lo;el.querySelector('[data-dir="1"]').disabled=off||v>=hi;el.closest('.time-row').classList.toggle('gesture-off',off);}
 }
+let movementKey='';
+function renderMovement(s){
+  const step=s.movement,report=s.assessment,dialog=$('movementDialog');
+  const key=JSON.stringify([s.camera,s.active_profile,step,report,s.movement_undo]);
+  if(key===movementKey)return;
+  movementKey=key;
+  $('movementStart').disabled=['loading','stopping'].includes(s.camera);
+  $('movementStart').textContent=s.camera==='ready'?'Testi başlat':'Kamerayı aç';
+  if(step){
+    $('movementTitle').textContent=step.done?'Test tamamlandı':step.label+(step.name?' · '+step.repeat+'/3':'');
+    $('movementCue').textContent=step.done?'Özet sonuçları etkin profiline kaydet. Ayarları uygulamadan önce önerileri inceleyebilirsin.'
+      :step.warning||(!step.name?'Yüzünü rahat bırak ve doğal şekilde göz kırp.'
+      :!step.ready?'Hazırlan. Yüzünü dinlendir.'
+      :step.name.startsWith('wink')?'Şimdi tek gözünü kısa süre kapat ve aç.':'Şimdi hareketi bir kez yap, yaklaşık bir saniye tut ve bırak.');
+    $('movementSkip').hidden=!step.name;
+    $('movementFinish').hidden=!step.done;
+    if(!dialog.open){
+      $('movementError').textContent='';
+      dialog.showModal();
+    }
+    return;
+  }
+  if(dialog.open)dialog.close();
+  $('movementResults').hidden=!report;
+  if(!report)return;
+  const rows=Object.entries(report.rows).map(([name,row])=>{
+    const line=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('span');
+    line.className='setting-row';
+    const control=[...document.querySelectorAll('[data-gesture]')].find(el=>el.dataset.gesture===name);
+    title.textContent=control.closest('.time-row').querySelector('h3').textContent;
+    const duration=row.duration_ms===null?'—':row.duration_ms+' ms';
+    detail.textContent=(row.skipped?'Atlandı':row.valid<3?'Ölçüm yetersiz':row.hits+'/3 · '+duration)+' · Nötr '+row.false;
+    line.append(title,detail);
+    return line;
+  });
+  $('movementRows').replaceChildren(...rows);
+  const reasons=report.reasons.length||s.movement_undo?report.reasons:['Bu sonuçlarla uygulanacak yeni bir öneri yok.'];
+  $('movementReasons').replaceChildren(...reasons.map(reason=>{
+    const item=document.createElement('li');
+    item.textContent=reason;
+    return item;
+  }));
+  $('movementApply').hidden=!Object.keys(report.patch).length;
+  $('movementUndo').hidden=!s.movement_undo;
+}
+async function movementAction(action,extra={}){
+  if(userBusy||!state)return;
+  const r=await act('movement_'+action,{profile_id:state.active_profile,...extra});
+  if(!r?.ok){
+    $('movementError').textContent=r?.message||'İşlem tamamlanamadı.';
+    return;
+  }
+  $('profileStatus').textContent=({apply:'Öneriler uygulandı.',undo:'Önceki ayarlar geri yüklendi.'})[action]||'';
+}
+$('movementStart').onclick=()=>state.camera==='ready'?movementAction('start'):changeCamera(true);
+$('movementSkip').onclick=()=>movementAction('skip',{name:state.movement.name});
+$('movementFinish').onclick=()=>movementAction('finish');
+$('movementCancel').onclick=()=>movementAction('cancel');
+$('movementDialog').oncancel=e=>{e.preventDefault();movementAction('cancel');};
+$('movementApply').onclick=()=>movementAction('apply',{id:state.assessment.id});
+$('movementUndo').onclick=()=>movementAction('undo',{id:state.movement_undo});
 let profileKey='';
 function renderProfiles(s){
   const key=JSON.stringify([s.active_profile,s.profiles]);
@@ -334,6 +395,7 @@ function render(s){
   lastDesktopError=s.desktop_error;
   if(phase==='error'&&errorToken!==s.token){errorToken=s.token;notice(s.message);}
   renderProfiles(s);
+  renderMovement(s);
   appearance(s.preferences);
   renderCamera(s);
   renderEyeAssist(s);
@@ -548,7 +610,7 @@ $('dismissError').onclick=()=>notice();
 window.addEventListener('blur',()=>command('focus',{active:false}));
 window.addEventListener('focus',()=>command('focus',{active:true}));
 document.addEventListener('visibilitychange',()=>command('focus',{active:!document.hidden&&document.hasFocus()}));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(!e.repeat){if(state?.desktop_active)act('desktop_stop');else if(!$('profileForm').hidden)$('profileForm').hidden=true;else cancelMeasurement();}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(!e.repeat){if(state?.movement)movementAction('cancel');else if(state?.desktop_active)act('desktop_stop');else if(!$('profileForm').hidden)$('profileForm').hidden=true;else cancelMeasurement();}}});
 function connect(){
   if(api||!window.pywebview?.api)return;
   api=window.pywebview.api;

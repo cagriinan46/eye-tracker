@@ -158,6 +158,9 @@ class Profiles:
                         "name": _name(entry["name"]),
                         "settings": validated(entry["settings"]),
                     }
+                    for field in ("assessment", "undo"):
+                        if field in entry and isinstance(entry[field], dict):
+                            entries[key][field] = entry[field]
                 self.entries, self.active = entries, data["active"]
             else:
                 # Upgrade the flat file on the first successful write.
@@ -171,16 +174,48 @@ class Profiles:
     def settings(self):
         return self.entries[self.active]["settings"]
 
+    @property
+    def assessment(self):
+        entry = self.entries[self.active]
+        return entry.get("assessment"), entry.get("undo")
+
     def update(self, action, payload):
         if self.read_error:
             raise ValueError("Ayar dosyası okunamadı. Mevcut dosya korunuyor.")
         active = self.active
         entries = self.entries.copy()
-        if action == "preferences":
+        entry = entries[active].copy()
+        entries[active] = entry
+        if action == "movement_save":
+            entry["assessment"] = payload
+        elif action in ("movement_apply", "movement_undo"):
+            report, undo = self.assessment
+            applying = action == "movement_apply"
+            source = report if applying else undo
+            if not source or source["id"] != payload["id"] or not source["patch"]:
+                raise ValueError("Öneri artık geçerli değil.")
+            patch = source["patch"]
+            allowed = {*GESTURE_KEYS, *ENABLED_KEYS, *GESTURE_TIMES, "wink_sensitivity"}
+            if set(patch) - allowed:
+                raise ValueError("Geçersiz hareket ayarı.")
+            entry["settings"] = validated(self.settings | patch)
+            if applying:
+                entry["undo"] = {"id": report["id"], "patch": {k: self.settings[k] for k in patch}}
+                entry["assessment"] = report | {"patch": {}, "reasons": []}
+            else:
+                del entry["undo"]
+                if report:
+                    entry["assessment"] = report | {"patch": {}, "reasons": []}
+        elif action == "preferences":
             values = self.settings | payload
             if "eye_assist" in payload and "preferred_mode" not in payload:
                 values.pop("preferred_mode")
-            entries[active] = entries[active] | {"settings": validated(values)}
+            entry["settings"] = validated(values)
+            if payload.keys() & {*GESTURE_KEYS, *ENABLED_KEYS, *GESTURE_TIMES, "wink_sensitivity"}:
+                if "assessment" in entry:
+                    entry["assessment"] = entry["assessment"] | {"patch": {}, "reasons": []}
+                if "undo" in entry and payload.keys() & entry["undo"]["patch"].keys():
+                    del entry["undo"]
         elif action in ("profile_create", "profile_rename"):
             name = _name(payload["name"])
             if any(

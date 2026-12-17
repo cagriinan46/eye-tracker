@@ -50,6 +50,7 @@ function appearance(p){
   document.documentElement.dataset.theme=p.theme;
   document.documentElement.dataset.reducedMotion=String(p.reduced_motion);
   for(const el of document.querySelectorAll('[data-theme-choice]'))el.setAttribute('aria-pressed',String(el.dataset.themeChoice===p.theme));
+  $('qualityToggle').setAttribute('aria-checked',String(p.calibration_check===true));
   $('motionToggle').setAttribute('aria-checked',String(p.reduced_motion));
   $('suggestToggle').setAttribute('aria-checked',String(p.word_suggestions!==false));
   for(const el of document.querySelectorAll('[data-magnet]'))el.setAttribute('aria-pressed',String(el.dataset.magnet===(p.magnet_strength||'medium')));
@@ -227,6 +228,39 @@ function renderFaceTracking(points,size){
     dot.setAttribute('r',radius);
   });
 }
+function renderQuality(s){
+  const panel=$('qualityResults');
+  const results=Object.entries(s.quality||{});
+  panel.replaceChildren();
+  panel.hidden=!results.length;
+  $('recalibrateReady').hidden=s.model_name==='head'&&results.length>0;
+  for(const [method,result] of results){
+    const name=method==='head'?'Baş':'Göz';
+    const row=document.createElement('div');
+    row.className='setting-row';
+    const copy=document.createElement('div');
+    const title=document.createElement('h3');
+    const error=result.mean_px===null?'Hata hesaplanamadı':result.mean_px.toLocaleString('tr-TR',{maximumFractionDigits:1})+' px ortalama hata';
+    title.textContent=name+' · '+(result.skipped?'Kontrol atlandı':error+' · '+result.n+' geçerli ölçüm');
+    copy.append(title);
+    if(!result.skipped&&(!result.sufficient||result.mean_px>20)){
+      const note=document.createElement('p');
+      note.textContent=!result.sufficient
+        ?'Ölçüm yetersiz. Her noktada en az 5 ölçüm gerekiyor.'
+        :'Hata 20 px geliştirme hedefini aşıyor. Bu hedef henüz doğrulanmadı.';
+      copy.append(note);
+    }
+    row.append(copy);
+    if(s.model_name==='head'){
+      const retry=document.createElement('button');
+      retry.className='quiet';
+      retry.textContent=name+' kalibrasyonunu yenile';
+      retry.onclick=()=>act('retry_quality',{method});
+      row.append(retry);
+    }
+    panel.append(row);
+  }
+}
 function render(s){
   state=s;
   renderModel(s.model_name);
@@ -236,6 +270,7 @@ function render(s){
     lastToken=s.token;acknowledged=null;
     show(measurement?'measurement':['ready','demo','results','keyboard'].includes(phase)?phase:'preparation');
     if(phase==='results')results(s);
+    if(phase==='ready')renderQuality(s);
     if(phase==='error')page('home');
   }
   if(wasDesktop&&!s.desktop_active)geometryKey='';
@@ -247,6 +282,11 @@ function render(s){
   renderCamera(s);
   renderEyeAssist(s);
   if(measurement){
+    $('checkInstruction').hidden=phase!=='check';
+    $('checkInstruction').textContent=s.check_method==='head'
+      ?'Baş kontrolü · Noktayı burnunla göster ve sabit tut.'
+      :'Göz kontrolü · Başını sabit tut ve noktaya bak.';
+    $('cancelMeasure').textContent=phase==='check'?'Kontrolü atla · Esc':'Kalibrasyonu bitir · Esc';
     $('calibrationRetry').classList.toggle('hidden',phase!=='calibration_retry');
     $('retryMessage').textContent=s.message||'';
     $('fitting').classList.toggle('hidden',phase!=='fitting');
@@ -426,6 +466,7 @@ for(const id of ['startDemo','again'])$(id).onclick=()=>act('demo');
 for(const id of ['homeDemo','homeReady','homeResult'])$(id).onclick=()=>navigate('home');
 for(const el of document.querySelectorAll('[data-page]'))el.onclick=()=>navigate(el.dataset.page);
 for(const el of document.querySelectorAll('[data-theme-choice]'))el.onclick=()=>saveAppearance({theme:el.dataset.themeChoice});
+$('qualityToggle').onclick=()=>saveAppearance({calibration_check:!state.preferences.calibration_check});
 $('motionToggle').onclick=()=>saveAppearance({reduced_motion:!state?.preferences?.reduced_motion});
 for(const el of document.querySelectorAll('[data-magnet]'))el.onclick=()=>saveAppearance({magnet_strength:el.dataset.magnet});
 $('faceHoldToggle').onclick=()=>saveAppearance({face_hold:state?.preferences?.face_hold===false});
@@ -443,12 +484,15 @@ $('pause').onclick=()=>act(state?.paused?'resume':'pause');
 $('kbPause').onclick=()=>act(state?.paused?'resume':'pause');
 $('homeKeyboard').onclick=()=>navigate('home');
 $('retryCalibration').onclick=()=>act('retry_calibration');
-$('cancelMeasure').onclick=()=>act('pause');
+function cancelMeasurement(){
+  return state?.phase==='check'?act('skip_check',{token:state.token}):act('pause');
+}
+$('cancelMeasure').onclick=cancelMeasurement;
 $('dismissError').onclick=()=>notice();
 window.addEventListener('blur',()=>command('focus',{active:false}));
 window.addEventListener('focus',()=>command('focus',{active:true}));
 document.addEventListener('visibilitychange',()=>command('focus',{active:!document.hidden&&document.hasFocus()}));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();act(state?.desktop_active?'desktop_stop':'pause');}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(!e.repeat){if(state?.desktop_active)act('desktop_stop');else cancelMeasurement();}}});
 function connect(){
   if(api||!window.pywebview?.api)return;
   api=window.pywebview.api;

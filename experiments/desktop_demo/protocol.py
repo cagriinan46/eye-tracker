@@ -68,7 +68,7 @@ CALIBRATION_POINTS = [
         (2, 2),
     ]
 ]
-CHECK_POINTS = [(0.25, 0.25), (0.75, 0.25), (0.5, 0.5), (0.25, 0.75), (0.75, 0.75)]
+CHECK_POINTS = [(0.25, 0.25), (0.75, 0.25), (0.5, 0.38), (0.25, 0.75), (0.75, 0.75)]
 TRIAL_ORDER = [
     "circle",
     "diamond",
@@ -141,6 +141,8 @@ class Session:
         # Issue #179: an optional second round fits the eyes after the head.
         self.calibration_stage = "head"
         self.eye_calibrated = False
+        self.check_methods = []
+        self.quality = {}
         self.skip_check = False  # set from the "calibration_check" preference
         self.message = ""
         self.token = 0
@@ -268,7 +270,34 @@ class Session:
             self.calibrated = True
             self.transition("ready")
             return
+        self.start_checks(["head" if self.model_name == "head" else "eye"])
+
+    @property
+    def check_method(self):
+        return self.check_methods[0] if self.phase == "check" and self.check_methods else None
+
+    def start_checks(self, methods):
+        self.check_methods = list(methods)
+        self.index, self.samples, self.check_results = 0, [], []
+        for method in methods:
+            self.quality.pop(method, None)
         self.transition("check")
+
+    def finish_check(self, skipped=False):
+        method = self.check_method
+        if not method:
+            return
+        rows = [row for row in self.check_results if row["method"] == method]
+        count = sum(row["n"] for row in rows)
+        total = sum(row["n"] * row["mean_px"] for row in rows if row["n"])
+        enough = len(rows) == len(CHECK_POINTS) and all(row["n"] >= 5 for row in rows)
+        self.quality[method] = dict(
+            skipped=skipped, sufficient=enough, n=count, mean_px=total / count if count else None
+        )
+        self.check_methods.pop(0)
+        self.index, self.samples = 0, []
+        self.calibrated = True
+        self.transition("check" if self.check_methods else "ready")
 
     def start_eye_calibration(self):
         """The same points again, now with a still head and only the eyes (Issue #179)."""
@@ -358,6 +387,9 @@ class Session:
         self.stabilizer.reset()
         if self.phase in ("demo", "keyboard") and self.paused_at is None:
             self.paused_at = now
+        elif self.check_method:
+            while self.check_method:
+                self.finish_check(skipped=True)
         elif self.calibrating_eyes:
             self.finish_eye_calibration(False)
         elif self.phase in ("calibration", "calibration_retry", "check", "fitting"):
@@ -476,14 +508,12 @@ class Session:
                     self.raw_check_samples.append(float(np.linalg.norm(raw_offset)))
                     self.stabilized_check_offsets.append(self.check_gaze.update(now, raw_offset))
             if elapsed >= 3:
-                if len(self.samples) < 5:
-                    self.fail("Kısa kontrolde göz verisi yetersiz. Yeniden kalibre et.")
-                    return
                 self.check_results.append(
                     dict(
                         target=list(self.point),
+                        method=self.check_method,
                         n=len(self.samples),
-                        mean_px=float(np.mean(self.samples)),
+                        mean_px=float(np.mean(self.samples)) if self.samples else None,
                         filtered_fixation=fixation_errors(self.check_offsets),
                         raw_fixation=fixation_errors(self.raw_check_offsets),
                         desktop_fixation=fixation_errors(self.stabilized_check_offsets),
@@ -495,9 +525,10 @@ class Session:
                 )
                 self.samples = []
                 self.index += 1
-                if self.index == 5:
-                    self.calibrated = True
-                self.transition("ready" if self.index == 5 else "check")
+                if self.index == len(CHECK_POINTS):
+                    self.finish_check()
+                else:
+                    self.transition("check")
         elif self.phase == "demo":
             if elapsed >= 15:
                 self.finish_trial(None, 15.0)
@@ -591,6 +622,8 @@ class Session:
             dwell_progress=self.active_dwell.progress,
             sample_count=len(self.samples),
             checks=list(self.check_results),
+            check_method=self.check_method,
+            quality=dict(self.quality),
             trials=list(self.trials),
             total_trials=len(self.trial_order),
             gaze_ring=dict(

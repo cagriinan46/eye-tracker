@@ -124,13 +124,15 @@ def test_gaze_loss_and_pause_cannot_complete_old_dwell():
     assert not s.trials and s.dwell.progress == 0
 
 
-def test_insufficient_check_data_fails_without_fake_zero_error():
+def test_insufficient_check_data_is_reported_without_fake_zero_error():
     s = Session()
     s.geometry = [1000, 800, 0, 0, 1]
     s.fitted()
-    s.ack(s.token, 0)
-    s.sample(3.1, None, None)
-    assert s.phase == "error" and not s.check_results
+    for i in range(5):
+        s.ack(s.token, i * 4)
+        s.sample(i * 4 + 3.1, None, None)
+    assert s.phase == "ready" and s.calibrated
+    assert s.quality["eye"] == dict(skipped=False, sufficient=False, n=0, mean_px=None)
 
 
 def test_long_camera_gap_does_not_skip_dwell():
@@ -301,3 +303,32 @@ def test_passing_glance_attracts_the_cursor_but_cannot_select():
     for i in range(20):
         s.sample(1.8 + i * 0.1, None, [0.5, 0.9])
     assert not s.trials
+
+
+def test_check_targets_are_independent_for_every_model():
+    from experiments.desktop_demo.protocol import CHECK_POINTS, UNIGAZE_POINTS
+
+    assert len(set(CHECK_POINTS)) == 5
+    assert set(CHECK_POINTS).isdisjoint(CALIBRATION_POINTS + UNIGAZE_POINTS)
+
+
+def test_quality_weights_valid_pixel_distances_and_separates_rounds():
+    s = Session("head")
+    s.geometry = [1000, 800, 0, 0, 2]
+    s.start_checks(["head", "eye"])
+    for i in range(10):
+        start = i * 4
+        s.ack(s.token, start)
+        x, y = s.point
+        prediction = (x + 0.003, y + 0.005) if i == 0 else (x, y)
+        s.sample(start + 0.2, None, prediction)
+        s.sample(start + 1, None, (np.nan, y))
+        count = 10 if i == 0 else 4 if i == 5 else 5
+        for j in range(count):
+            s.sample(start + 1.1 + j / 10, None, prediction)
+        s.sample(start + 3.1, None, None)
+    assert s.phase == "ready"
+    assert s.quality["head"]["sufficient"] and s.quality["head"]["n"] == 30
+    assert s.quality["head"]["mean_px"] == pytest.approx(50 / 30)
+    assert s.quality["eye"]["n"] == 24 and not s.quality["eye"]["sufficient"]
+    assert s.quality["eye"]["mean_px"] == 0

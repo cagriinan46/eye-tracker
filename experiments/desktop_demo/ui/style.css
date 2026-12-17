@@ -178,6 +178,10 @@ summary { cursor: pointer; font-weight: 550; min-height: 28px; padding: 6px 0; }
 .measurement .quiet { position: absolute; bottom: 12px; right: 14px; }
 .results { max-width: 1060px; margin: auto; padding: 48px 40px; }.results > p { margin-top: 16px; }.results .actions { margin-top: 28px; }
 .ready { display: grid; min-height: 100vh; align-content: center; justify-items: center; text-align: center; }
+#checkInstruction { margin: 24px auto; text-align: center; color: #fff; }
+#qualityResults { width: min(100%, 760px); margin-top: 18px; text-align: left; }
+#qualityResults .setting-row { padding: 10px 0; }
+#qualityResults p { font-size: 14px; color: var(--muted); margin-top: 4px; }
 .ready .ready-trial-copy { margin-top: 8px; }
 .ready .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: stretch; width: min(100%, 920px); margin-top: 28px; }
 .ready .actions > button { min-height: 52px; }

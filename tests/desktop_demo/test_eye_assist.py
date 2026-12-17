@@ -898,3 +898,69 @@ def test_eye_only_fit_does_not_require_or_create_a_nose_mapping(monkeypatch, tmp
         assert api.snapshot()["can_demo"] and api.control_mode == "eye"
     finally:
         api.close()
+
+
+def test_full_quality_checks_use_independent_predictions(monkeypatch, tmp_path):
+    api, model = start(monkeypatch, tmp_path, eye_assist=True)
+    original = Session.sample
+
+    def accelerated(self, now, features, point, raw_point=None):
+        if self.phase == "check" and self.onset is not None:
+            self.onset = now - (3.1 if len(self.samples) >= 6 else 1.2)
+        return original(self, now, features, point, raw_point=raw_point)
+
+    monkeypatch.setattr(Session, "sample", accelerated)
+    try:
+        assert api.command("preferences", {"calibration_check": True})["ok"]
+        _, state = calibrate(api)
+        assert state["control_mode"] == "hybrid"
+        assert state["head_calibrated"] and state["eye_calibrated"]
+        head, eye = state["quality"]["head"], state["quality"]["eye"]
+        assert head["n"] == eye["n"] == 30
+        assert head["mean_px"] > 100 and eye["mean_px"] < 10
+        assert api.command("retry_quality", {"method": "head"})["ok"]
+        assert api.snapshot()["calibration_kind"] == "head"
+        _, state = calibrate(api, until="check")
+        assert state["check_method"] == "head"
+        assert api.command("skip_check", {"token": state["token"]})["ok"]
+        state = api.snapshot()
+        assert state["quality"]["head"]["skipped"] and state["quality"]["eye"] == eye
+        assert state["can_demo"] and state["eye_calibrated"]
+        assert model.modes[-1] == "off"
+    finally:
+        api.close()
+
+
+def test_skip_checks_is_token_guarded_and_keeps_both_fits(tmp_path):
+    api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=tmp_path / "prefs")
+    s = api._session
+    s.calibrated = s.eye_calibrated = True
+    s.start_checks(["head", "eye"])
+    token = s.token
+    for _ in range(2):
+        api.command("skip_check", {"token": token})
+    assert s.check_method == "eye" and s.quality["head"]["skipped"]
+    api.command("pause")
+    assert s.phase == "ready" and s.calibrated and s.eye_calibrated
+    assert s.quality["eye"]["skipped"]
+
+
+def test_eye_check_counts_each_capture_once_and_times_out_without_gaze(tmp_path):
+    api = DesktopAPI(model_name="head", output=tmp_path, preferences_path=tmp_path / "prefs")
+
+    def predict(row):
+        if not row:
+            raise ValueError("Invalid prediction features")
+        return row
+
+    api._pure_mapping = SimpleNamespace(predict=predict)
+    s = api._session
+    s.geometry = [1000, 800, 0, 0, 1]
+    s.start_checks(["eye"])
+    s.ack(s.token, 10)
+    model = SimpleNamespace(eye_results=[(9, s.point), (11, s.point), (11, s.point), (11.1, [])])
+    api._check_eyes(model, 11.1)
+    assert len(s.samples) == 1
+    model.eye_results = []
+    api._check_eyes(model, 13.2)
+    assert s.index == 1 and s.check_results[0]["n"] == 1

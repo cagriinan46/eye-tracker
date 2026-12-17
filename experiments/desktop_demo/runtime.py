@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import math
 import queue
 import sys
 import threading
@@ -159,6 +160,7 @@ class DesktopAPI:
         self._nose_round_eyes = {}
         self._pending_nose = {}
         self._session.eye_calibrated = False
+        self._session.quality.clear()
         self._native_page = None
         self._eye_status, self._eye_error = "off", None
         self._calibration_kind = self._target_mode = None
@@ -168,7 +170,12 @@ class DesktopAPI:
     def select_control(self, menu, choice):
         """Select from the rail or settings. Return whether to show calibration."""
         with self._lock:
-            if self._model_name != "head" or self._camera != "ready" or self._calibration_kind:
+            if (
+                self._model_name != "head"
+                or self._camera != "ready"
+                or self._calibration_kind
+                or self._session.check_method
+            ):
                 return False
             if menu == "mode":
                 if choice not in ("head", "eye", "hybrid"):
@@ -194,6 +201,36 @@ class DesktopAPI:
             self._calibration_kind, self._target_mode = kind, target
             self.request_native_page("calibration")
             return True
+
+    def _complete_fit(self, method):
+        s = self._session
+        methods = (
+            ["head", "eye"] if method == "eye" and self._calibration_kind == "full" else [method]
+        )
+        self._finish_control_calibration(True)
+        if self._preferences["calibration_check"]:
+            s.start_checks(methods)
+
+    def _check_eyes(self, model, captured):
+        # UniGaze is asynchronous. Count each inference once, at capture time.
+        s = self._session
+        if s.onset is None:
+            return
+        token = s.token
+        for stamp, features in getattr(model, "eye_results", None) or ():
+            if not math.isfinite(stamp) or stamp < s.onset or features is None:
+                continue
+            try:
+                point = self._pure_mapping.predict(features)
+            except (ValueError, ArithmeticError, LinAlgError):
+                # A rejected inference contributes no sample to this target.
+                continue
+            s.sample(stamp, None, point, raw_point=point)
+            if s.token != token:
+                return
+        # Head frames keep the check moving even if inference supplies no usable gaze.
+        if captured - s.onset >= 3:
+            s.sample(captured, None, None)
 
     def _finish_control_calibration(self, success):
         # Only publish mappings from completed rounds. The camera worker retains
@@ -271,6 +308,7 @@ class DesktopAPI:
             return "off"
         if (
             self._using_pure_gaze()
+            or s.check_method == "eye"
             or s.phase in ("calibration", "calibration_retry")
             or (self._desktop_active and s.calibrated and s.eye_calibrated)
         ):
@@ -613,6 +651,15 @@ class DesktopAPI:
                     self._last_raw_point = self._filter_history_ms = None
                     self._reset_filter = True
                     self._begin_record()
+                elif action == "skip_check":
+                    if s.check_method and payload.get("token") == s.token:
+                        s.finish_check(skipped=True)
+                        self._save("in_progress")
+                elif action == "retry_quality":
+                    method = payload.get("method")
+                    if s.phase != "ready" or method not in s.quality or self._desktop_active:
+                        raise ValueError("Kalibrasyon sonucu bulunamadı.")
+                    self.select_control("calibration", method)
                 elif action == "retry_calibration":
                     self._desktop_active = False
                     if self._camera != "ready" or not self._focused:
@@ -713,6 +760,7 @@ class DesktopAPI:
             os_clicks=False,
             geometry=s.geometry,
             checks=s.check_results,
+            quality=s.quality,
             trials=s.trials,
             keyboard=None
             if s.keyboard is None
@@ -883,7 +931,17 @@ class DesktopAPI:
                     self._last_raw_point = raw_point
                     self._filter_history_ms = getattr(model, "filter_history_ms", None)
                     self._pointer_captured = frame_stamp
-                    if s.calibrating_eyes:
+                    if s.check_method and self._model_name == "head":
+                        if s.check_method == "eye":
+                            self._check_eyes(model, captured)
+                        else:
+                            nose = (
+                                raw_point if self._tracking and model.eyes_closed is False else None
+                            )
+                            s.sample(captured, None, nose, raw_point=nose)
+                        if s.phase == "ready":
+                            self._save("in_progress")
+                    elif s.calibrating_eyes:
                         pass  # this round takes gaze samples only, see _take_eyes
                     elif not self._desktop_active:
                         phase_before_sample = s.phase
@@ -922,8 +980,9 @@ class DesktopAPI:
                             if not s.calibrated:
                                 s.fail(self._desktop_error)
                         else:
+                            s.quality.pop("eye", None)
                             s.finish_eye_calibration(True)
-                            self._finish_control_calibration(True)
+                            self._complete_fit("eye")
                         self._save("in_progress")
                     elif s.phase == "fitting":
                         x, y = s.calibration_arrays()
@@ -937,11 +996,15 @@ class DesktopAPI:
                             self._cancel_calibration()
                             self._save("failed")
                             continue
+                        # The shared head worker schedules checks after the last fitted round.
                         s.skip_check = (
                             self._model_name == "head" or not self._preferences["calibration_check"]
                         )
+                        if self._model_name != "head":
+                            s.quality.clear()
                         s.fitted()
                         if self._model_name == "head":
+                            s.quality.pop("head", None)
                             self._head_valid = True
                             self._eye_mapping = None
                             self._meta.pop("eye_calibration", None)
@@ -949,7 +1012,7 @@ class DesktopAPI:
                             if self._calibration_kind == "full" and self._eye_status == "ready":
                                 s.start_eye_calibration()
                             else:
-                                self._finish_control_calibration(True)
+                                self._complete_fit("head")
                         self._save("in_progress")
                     if len(s.trials) != self._last_saved_trials or (
                         s.phase in ("error", "calibration_retry")

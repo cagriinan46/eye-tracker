@@ -768,6 +768,11 @@ class Toolbar:
                 self.progress.setFrame_(((x + 9, y + 4), ((width - 18) * mark / 20, 3)))
             self.progress.setHidden_(key is None or mark == 0)
 
+    def show_key_dwell(self, keyboard):
+        # A finished selection shows no line until the next dwell starts.
+        key = None if self.key_dwell.fired else self.key_dwell.target
+        keyboard.show_dwell(key, self.key_dwell.progress)
+
     def render_dock(self):
         per_page = 8
         pages = max(1, math.ceil(len(self.dock_entries) / per_page))
@@ -880,6 +885,7 @@ class Toolbar:
         self.set_rail_expanded(False)
         self.rail_dwell.reset()
         self.key_dwell.reset()
+        self.keyboard.show_dwell(None)
         self.reveal_after = None
         self.hide()
         self.show_hint("Sol tuş basılı\nBırakmak için gözlerini 1 sn kapat.")
@@ -1113,6 +1119,7 @@ class Toolbar:
         self.recentre_at = self.reveal_after = None
         self.cancel_mode()
         self.key_dwell.reset()
+        self.keyboard.show_dwell(None)
         self.rail_expanded = False
         self.home()
         self.voice = VoiceCommand(self.microphone(), app.processIdentifier(), time.monotonic())
@@ -1517,6 +1524,10 @@ class Toolbar:
         fresh = stamp != self.last_stamp
         if fresh:
             self.last_stamp = stamp
+            # Redrawn below in the same pass only if a key still owns this sample;
+            # the rail, a panel or a mouse button may take it instead.
+            if self.keyboard.target:
+                self.keyboard.show_dwell(None)
 
         cursor = None
         if not self.paused and (not self.rail_expanded or self.rail_require_exit):
@@ -1533,9 +1544,12 @@ class Toolbar:
             if keyboard:
                 if point is None:
                     self.key_dwell.missing(now)
+                    self.show_key_dwell(keyboard)
                 elif fresh:
                     key = keyboard.key_at(*point, self.height)
-                    if self.key_dwell.update(stamp, key):
+                    fired = self.key_dwell.update(stamp, key)
+                    self.show_key_dwell(keyboard)
+                    if fired:
                         keyboard.press(key)
                         return True
         elif self.update_rail(stamp, now, point, cursor, fresh):
@@ -1627,6 +1641,7 @@ class Toolbar:
             self.confirm.reset()
             self.anchor = self.aim_since = None
             self.key_dwell.missing(time.monotonic())
+            self.show_key_dwell(self.keyboard)
             self.mark(None, None)
             return False
         if stamp == self.last_action_stamp:
@@ -1636,9 +1651,12 @@ class Toolbar:
         if self.active_mode is None:
             if point is None:
                 self.key_dwell.missing(stamp)
+                self.show_key_dwell(self.keyboard)
                 return False
             key = self.keyboard.key_at(*(keyboard_point or point), self.height)
-            if self.key_dwell.update(stamp, key):
+            fired = self.key_dwell.update(stamp, key)
+            self.show_key_dwell(self.keyboard)
+            if fired:
                 self.keyboard.press(key)
             self.keyboard_owned = key is not None
             return self.keyboard_owned

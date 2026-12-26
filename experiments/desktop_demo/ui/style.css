@@ -158,12 +158,28 @@ nav { display: flex; flex-direction: column; gap: 6px; }
 [aria-pressed="true"] .selected-mark { visibility: visible; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; }
 #activeProfile { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.profile-section .gesture-select { width: 240px; max-width: 100%; }
+.profile-section { margin-bottom: 20px; padding: 20px 24px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
+.profile-section > h2 { font-size: 19px; border-bottom-width: 1px; }
+.profile-section .gesture-select { width: 240px; min-width: 0; max-width: 100%; background: var(--surface-hover); }
+.profile-section .actions { max-width: 100%; gap: 8px; }
+.profile-section .setting-row > div:first-child { max-width: 46ch; }
+.profile-section > p:empty, #micStatus:empty { display: none; }
+.voice-guide { border-top: 1px solid var(--line); padding-top: 6px; }
+.voice-guide summary { min-height: 44px; padding: 12px 0; color: var(--accent); }
+.voice-guide dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; margin-top: 16px; line-height: 1.5; font-size: 14px; }
+.voice-guide dt { font-weight: 600; }
+.voice-guide dd { margin: 0; color: var(--muted); }
 #movementDialog { width: min(540px, 92vw); margin: auto; padding: 30px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); }
 #movementDialog::backdrop { background: rgb(0 0 0 / 65%); }
 #movementCue { margin: 22px 0; font-size: 20px; }
 #movementReasons { padding: 16px 20px; line-height: 1.6; }
-#movementResults .setting-row { padding: 8px 0; }
+#movementResults table { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+#movementResults :is(th, td) { text-align: center; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+#movementResults th:first-child { text-align: left; }
+#movementResults thead { color: var(--muted); }
+#movementResults p { font-size: 13px; margin-top: 6px; }
+#movementStatus { color: var(--accent); }
+#movementReasons:empty { display: none; }
 .profile-section label { font-weight: 600; overflow-wrap: anywhere; }
 .profile-section .actions, #profileForm { flex-wrap: wrap; }
 .setting-row:last-child { padding-bottom: 0; }

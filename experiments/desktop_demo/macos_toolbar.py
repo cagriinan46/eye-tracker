@@ -95,6 +95,20 @@ SCROLL_STOP_HINTS = {
 WIDTH = 340
 
 
+class MenuTileCell(UI.NSButtonCell):
+    """Keep the full hit area while centering the icon and caption together."""
+
+    def drawInteriorWithFrame_inView_(self, frame, view):
+        image = self.image()
+        if image and self.title():
+            (x, y), (width, height) = frame
+            text = self.attributedTitle()
+            lines = max(1, math.ceil(text.size().width / max(1, width - 12)))
+            block = min(height, image.size().height + lines * text.size().height + 8)
+            frame = ((x, y + (height - block) / 2), (width, block))
+        objc.super(MenuTileCell, self).drawInteriorWithFrame_inView_(frame, view)
+
+
 class BarItem(UI.NSObject):
     callback = None
 
@@ -309,6 +323,11 @@ class Toolbar:
 
     def button(self, key, title, icon, rect, app_icon=None, *, rail=False):
         button = UI.NSButton.buttonWithTitle_target_action_(title, self.delegate, "press:")
+        if title and not rail:
+            button.setCell_(MenuTileCell.alloc().initTextCell_(title))
+            button.setTarget_(self.delegate)
+            button.setAction_("press:")
+            button.setAlignment_(UI.NSTextAlignmentCenter)
         button.setIdentifier_(key)
         button.setBordered_(False)
         button.setAccessibilityLabel_(title)

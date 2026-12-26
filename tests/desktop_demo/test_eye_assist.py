@@ -738,6 +738,9 @@ def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
         api._desktop_active = True
         assert api.select_control("mode", "eye")
         assert api.snapshot()["calibration_kind"] == "eye"
+        assert api.snapshot()["target_mode"] == "eye"
+        assert api.snapshot()["preferences"]["preferred_mode"] == "eye"
+        assert api.control_mode == "head"
         wait_for(lambda: api.snapshot()["eye_status"] == "ready")
         stages, state = calibrate(api)
         assert stages == ["eye"] and state["control_mode"] == "eye"
@@ -750,6 +753,7 @@ def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
         assert api.desktop_sample()[1][1] == pytest.approx((0.5, 0.5), abs=0.02)
         assert api.drain_eye_points() is None
         assert not api.select_control("mode", "head")
+        assert api.snapshot()["preferences"]["preferred_mode"] == "head"
         wait_for(lambda: model.modes[-1] == "off")
         assert api.supports_recentre()
         assert not api.select_control("mode", "eye")

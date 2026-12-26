@@ -4,7 +4,7 @@ const names={overview:'Genel bakış',notes:'Notlar',search:'Notlarda ara',title
 const targetEls=[...document.querySelectorAll('.web-target')];
 let appliedTrial=0;
 let api=null,state=null,lastToken=null,acknowledged=null,busy=false,geometryKey='',userBusy=false,errorToken=null,activePage='home',preferenceEpoch=0,preferenceSaving=false,nativePageBusy=false,lastDesktopError=null,wasDesktop=false;
-let eyeIntroDone=null;
+let roundIntroDone=null;
 let cameraEpoch=0,cameraRequest=null,renderedModel=null,preview=null;
 function notice(message=''){ $('error').textContent=message; $('notice').classList.toggle('hidden',!message); }
 async function act(action,payload={}){
@@ -92,13 +92,14 @@ function renderMovement(s){
   $('movementResults').hidden=!report;
   if(!report)return;
   const rows=Object.entries(report.rows).map(([name,row])=>{
-    const line=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('span');
-    line.className='setting-row';
+    const line=document.createElement('tr'),title=document.createElement('th');
+    title.scope='row';
     const control=[...document.querySelectorAll('[data-gesture]')].find(el=>el.dataset.gesture===name);
     title.textContent=control.closest('.time-row').querySelector('h3').textContent;
     const duration=row.duration_ms===null?'—':row.duration_ms+' ms';
-    detail.textContent=(row.skipped?'Atlandı':row.valid<3?'Ölçüm yetersiz':row.hits+'/3 · '+duration)+' · Nötr '+row.false;
-    line.append(title,detail);
+    line.append(title);
+    const hits=row.skipped?'Atlandı':row.valid<3?'Yetersiz veri':row.hits+' / 3';
+    for(const value of [hits,duration,row.false])line.insertCell().textContent=value;
     return line;
   });
   $('movementRows').replaceChildren(...rows);
@@ -115,10 +116,10 @@ async function movementAction(action,extra={}){
   if(userBusy||!state)return;
   const r=await act('movement_'+action,{profile_id:state.active_profile,...extra});
   if(!r?.ok){
-    $('movementError').textContent=r?.message||'İşlem tamamlanamadı.';
+    $($('movementDialog').open?'movementError':'movementStatus').textContent=r?.message||'İşlem tamamlanamadı.';
     return;
   }
-  $('profileStatus').textContent=({apply:'Öneriler uygulandı.',undo:'Önceki ayarlar geri yüklendi.'})[action]||'';
+  $('movementStatus').textContent=({apply:'Öneriler uygulandı.',undo:'Önceki ayarlar geri yüklendi.'})[action]||'';
 }
 $('movementStart').onclick=()=>state.camera==='ready'?movementAction('start'):changeCamera(true);
 $('movementSkip').onclick=()=>movementAction('skip',{name:state.movement.name});
@@ -170,6 +171,7 @@ function renderProfiles(s){
   const key=JSON.stringify([s.active_profile,s.profiles]);
   if(profileKey!==key){
     profileKey=key;
+    $('movementStatus').textContent='';
     $('profileList').replaceChildren(...s.profiles.map(p=>new Option(p.name,p.id)));
     $('profileList').value=s.active_profile;
     $('activeProfile').textContent='Profil · '+$('profileList').selectedOptions[0].text;
@@ -179,6 +181,10 @@ function renderProfiles(s){
   }
   $('profileModeRow').hidden=s.model_name!=='head';
   $('profileMode').value=s.preferences.preferred_mode;
+  const modes={head:'Baş',eye:'Göz',hybrid:'Hibrit'};
+  const modeStatus=s.target_mode?'Kalibrasyon bekleniyor · '+modes[s.target_mode]
+    :s.can_demo?'Etkin kontrol · '+modes[s.control_mode]:'İlk kalibrasyonda bu yöntem kullanılır.';
+  if($('modeStatus').textContent!==modeStatus)$('modeStatus').textContent=modeStatus;
 }
 function editProfile(action){
   const form=$('profileForm'),input=$('profileName'),deleting=action==='profile_delete';
@@ -265,13 +271,13 @@ function renderModel(name){
     ?'Kaydırırken başını aşağı eğ veya yukarı kaldır. Bitirmek için ağzını yeniden aç ya da gözlerini kapalı tut.'
     :'Kaydırmak için sağ kenardaki menüden yönü seç.';
 }
-const eyeIntro=s=>s.calibration_stage==='eye'&&s.phase==='calibration'&&s.index===0&&eyeIntroDone!==s.token;
+const roundIntro=s=>s.phase==='calibration'&&s.index===0&&roundIntroDone!==s.token;
 function renderEyeAssist(s){
   $('eyeAssistRow').hidden=s.model_name!=='head';
   const on=s.model_name==='head'&&(s.calibration_kind
     ?s.calibration_kind!=='head'
     :s.control_mode!=='head'||(!s.can_demo&&s.preferences.preferred_mode!=='head'));
-  const eyeOnly=(s.can_demo?s.control_mode:s.preferences.preferred_mode)==='eye';
+  const eyeOnly=(s.target_mode||(s.can_demo?s.control_mode:s.preferences.preferred_mode))==='eye';
   const text=!on?''
     :s.camera!=='ready'?'Göz modeli kamerayla birlikte başlar.'
     :s.eye_status==='error'&&eyeOnly?'Göz modeli çalışmadı. Ayarlardan baş kontrolünü seçebilirsin.'
@@ -448,8 +454,10 @@ function render(s){
     $('calibrationRetry').classList.toggle('hidden',phase!=='calibration_retry');
     $('retryMessage').textContent=s.message||'';
     $('fitting').classList.toggle('hidden',phase!=='fitting');
-    const intro=eyeIntro(s);
-    $('eyeRound').classList.toggle('hidden',!intro);
+    const intro=roundIntro(s);
+    const headRound=s.model_name==='head'&&s.calibration_stage==='head';
+    $('headRound').classList.toggle('hidden',!intro||!headRound);
+    $('eyeRound').classList.toggle('hidden',!intro||headRound);
     $('fixation').classList.toggle('hidden',!s.point||intro);
     if(s.point){
       $('fixation').style.left=s.point[0]*100+'%';$('fixation').style.top=s.point[1]*100+'%';
@@ -473,10 +481,10 @@ function render(s){
     const t=s.trials.at(-1);$('lastTrial').textContent=t?`Önceki: ${t.outcome==='correct'?'doğru':t.outcome==='incorrect'?'yanlış':'süre doldu'}`:'';
   }
   if(phase==='keyboard'&&s.keyboard)renderKeyboard(s);
-  if(acknowledged!==s.token&&eyeIntro(s)){
+  if(acknowledged!==s.token&&roundIntro(s)){
     // Read the instruction first; the point appears and is measured afterwards.
     const token=s.token;acknowledged=token;
-    setTimeout(()=>{eyeIntroDone=token;if(acknowledged===token)acknowledged=null;},4000);
+    setTimeout(()=>{if(acknowledged===token){roundIntroDone=token;acknowledged=null;}},4000);
   }
   if(acknowledged!==s.token&&['calibration','check','demo','keyboard'].includes(phase)&&!s.paused){
     const token=s.token;acknowledged=token;

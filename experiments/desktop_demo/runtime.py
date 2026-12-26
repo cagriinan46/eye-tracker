@@ -202,6 +202,8 @@ class DesktopAPI:
             elif menu == "calibration" and choice in ("head", "eye", "full"):
                 kind = choice
                 target = "hybrid" if kind == "full" else kind
+                if target != self.control_mode:
+                    return False
             else:
                 raise ValueError("Geçersiz kalibrasyon.")
             self._reset_control()
@@ -806,7 +808,8 @@ class DesktopAPI:
                     method = payload.get("method")
                     if s.phase != "ready" or method not in s.quality or self._desktop_active:
                         raise ValueError("Kalibrasyon sonucu bulunamadı.")
-                    self.select_control("calibration", method)
+                    if not self.select_control("calibration", method):
+                        raise ValueError("Önce kontrol yöntemini değiştir.")
                 elif action == "retry_calibration":
                     self._desktop_active = False
                     if self._camera != "ready" or not self._focused:

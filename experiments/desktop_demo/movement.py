@@ -70,10 +70,10 @@ def measure(settings, neutral, trials):
 
 
 def evaluate(settings, neutral, trials, skipped):
-    def complete(samples):
+    def complete(samples, minimum):
         return (
             len(samples) >= 17
-            and samples[-1][0] - samples[0][0] >= 4
+            and samples[-1][0] - samples[0][0] >= minimum
             and all(
                 0 < b[0] - a[0] <= MAX_GAP_SECONDS
                 for a, b in zip(samples, samples[1:], strict=False)
@@ -81,8 +81,8 @@ def evaluate(settings, neutral, trials, skipped):
         )
 
     trials = (
-        {k: [x for x in repeats if complete(x)] for k, repeats in trials.items()}
-        if complete(neutral)
+        {k: [x for x in repeats if complete(x, 1)] for k, repeats in trials.items()}
+        if complete(neutral, 4)
         else {}
     )
     rows = measure(settings, neutral, trials)
@@ -168,6 +168,7 @@ class MovementTest:
         self.skipped = set()
         self.neutral = []
         self.result = None
+        self.feedback = ""
         self.restart(now)
 
     def restart(self, now, warning=""):
@@ -175,13 +176,41 @@ class MovementTest:
         self.after = now
         self.warning = warning
         self.ready = False
+        self.progress = 0
+        self.release = None
+        self.detected = False
+        self.attempt = False
+        self.detector = EyeGestures()
+        if self.remaining and (name := self.remaining[0]):
+            # Capture even brief attempts. Evaluation replays them at the user's
+            # real thresholds before proposing any change.
+            key = timing_key(name)
+            self.detector.configure(
+                self.settings | {key: GESTURE_TIMES[key][0], "wink_sensitivity": "high"}
+            )
+            self.detector.feed(self.neutral)
+            self.detector.reset()
+            self.detector.last_event = None
 
     def snapshot(self):
         if self.result:
-            return {"done": True}
+            return {
+                "done": True,
+                "reliable": [
+                    NAMES[k]
+                    for k, row in self.result["rows"].items()
+                    if row["hits"] == REPEATS and not row["false"] and not row["skipped"]
+                ],
+                "changes": len(self.result["patch"]),
+            }
         name = self.remaining[0]
         return dict(
             name=name,
+            step=len(NAMES) + 1 - len(self.remaining),
+            total=len(NAMES),
+            progress=self.progress,
+            detected=self.detected,
+            feedback=self.feedback,
             label=NAMES.get(name, "Nötr yüz"),
             repeat=len(self.trials.get(name, [])) + 1,
             warning=self.warning,
@@ -192,6 +221,7 @@ class MovementTest:
         name = self.remaining.pop(0)
         if skip:
             self.skipped.add(name)
+            self.feedback = f"{NAMES[name]} atlandı."
         if not self.remaining:
             self.result = evaluate(self.settings, self.neutral, self.trials, self.skipped)
             self.trials.clear()
@@ -222,22 +252,55 @@ class MovementTest:
                     return
             self.samples.append(sample)
             elapsed = stamp - self.samples[0][0]
-            if not self.ready and elapsed >= 1.5:
-                self.ready = True
-                self.warning = ""
-                self.samples = [sample]
-            elif self.ready and elapsed >= 4:
-                name = self.remaining[0]
-                if name is None:
+            name = self.remaining[0]
+            if not self.ready:
+                self.progress = min(100, round(elapsed * 100))
+                if elapsed >= 1:
+                    self.ready = True
+                    self.warning = self.feedback = ""
+                    self.progress = 0
+                    self.samples = [sample]
+                continue
+            if name is None:
+                self.progress = min(100, round(elapsed * 25))
+                if elapsed >= 4 and len(self.samples) >= 17:
                     self.neutral = self.samples
+                    self.feedback = "Dinlenme ölçümü tamamlandı."
                     self.advance(now)
-                else:
+                    return
+                continue
+
+            fired = self.detector.feed([sample])
+            self.attempt |= name in fired
+            start = onset(self.detector, name)
+            target_seconds = self.settings[timing_key(name)] / 1000
+            held = stamp - start if start is not None else 0
+            # Give the release cue at the profile's threshold, but retain a
+            # shorter, completed attempt for replay at a lower threshold.
+            if self.attempt and (start is None or held >= target_seconds):
+                self.detected = True
+            self.progress = 100 if self.detected else min(99, round(100 * held / target_seconds))
+            if (
+                self.detected
+                and start is None
+                and not self.detector.active
+                and not self.detector.pending
+            ):
+                if self.release is None:
+                    self.release = stamp
+                if stamp - self.release >= 0.35 and elapsed >= 1 and len(self.samples) >= 17:
                     repeats = self.trials.setdefault(name, [])
                     repeats.append(self.samples)
+                    self.feedback = f"{NAMES[name]} · {len(repeats)}/{REPEATS} kaydedildi."
                     if len(repeats) == REPEATS:
                         self.advance(now)
                     else:
                         self.restart(now)
+                    return
+            else:
+                self.release = None
+            if elapsed >= 7:
+                self.restart(now, "Hareket tamamlanmadı. Tekrar dene veya bu hareketi atla.")
                 return
         last = self.samples[-1][0] if self.samples else self.after
         if now - last > 0.3:

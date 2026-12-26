@@ -36,12 +36,12 @@ CONTROL = ("control", "Kontrol yöntemi", "switch.2")
 METHODS = (
     ("mode-head", "Baş kontrolü", "person.fill"),
     ("mode-eye", "Göz kontrolü", "eye"),
-    ("mode-hybrid", "Hibrit kontrol", "person.crop.circle"),
+    ("mode-hybrid", "Hibrit kontrol", "person.and.background.dotted"),
 )
 CALIBRATIONS = (
     ("calibration-head", "Baş kalibrasyonu", "person.fill"),
     ("calibration-eye", "Göz kalibrasyonu", "eye"),
-    ("calibration-full", "Tam kalibrasyon", "viewfinder"),
+    ("calibration-full", "Hibrit kalibrasyon", "viewfinder"),
 )
 COMMANDS = (
     ("left", "Sol tık", "cursorarrow.click"),
@@ -74,6 +74,12 @@ RAIL_SLIDE_SECONDS = 0.24
 RAIL_HANDLE_WIDTH = 38
 RAIL_COLUMN_WIDTH = 156
 RAIL_HEADER_HEIGHT = 36
+RAIL_SECTIONS = {
+    "left": "Fare",
+    "keyboard": "İletişim",
+    "control": "Kontrol",
+    "settings": "Sistem",
+}
 RAIL_CLOSE_SIZE = 28
 RAIL_RESUME_WIDTH = 110
 RAIL_RESUME_EDGE_WIDTH = 12
@@ -388,15 +394,19 @@ class Toolbar:
         self.rail_panel_expanded = expanded
         self.rail_top = round((self.height - height) / 2)
         if expanded:
-            gap, pad = 5, 7
+            gap, pad = 3, 6
             commands = self.commands
             if self.context and self.context.target:
                 commands += (("context", "Uygulama", "rectangle.stack"),)
             # Reserve room below Pause so an app switch never moves the main buttons.
             rows = len(self.commands) + int(self.context is not None)
-            tile_height = min(48, (self.height - RAIL_HEADER_HEIGHT - 2 * pad + gap) // rows - gap)
+            section_height = 20 if self.height < 820 else 23
+            header = RAIL_HEADER_HEIGHT + section_height * sum(
+                key in RAIL_SECTIONS for key, _, _ in commands
+            )
+            tile_height = min(48, (self.height - header - 2 * pad + gap) // rows - gap)
             step = tile_height + gap
-            main_height = RAIL_HEADER_HEIGHT + len(self.commands) * step - gap + 2 * pad
+            main_height = header + len(self.commands) * step - gap + 2 * pad
             self.rail_top = min(
                 round((self.height - main_height) / 2),
                 self.height - main_height - (rows - len(self.commands)) * step,
@@ -414,6 +424,7 @@ class Toolbar:
         self.rail_rects = {}
         self.rail_hover = None
         self.rail_heading = None
+        self.rail_sections = []
         self.rail_progress = self.surface((0, 3), self.palette.accent, 1.5)
         self.rail_progress.setHidden_(True)
 
@@ -449,14 +460,30 @@ class Toolbar:
                 self.palette.muted,
                 UI.NSFontWeightSemibold,
             )
-            for i, (key, label, icon) in enumerate(commands):
-                y = height - RAIL_HEADER_HEIGHT - pad - tile_height - i * (tile_height + gap)
+            y = height - RAIL_HEADER_HEIGHT - pad
+            for key, label, icon in commands:
+                if key in RAIL_SECTIONS:
+                    y -= section_height
+                    heading = self.label(
+                        self.rail_column,
+                        RAIL_SECTIONS[key],
+                        ((11, y), (60, section_height - 2)),
+                        12,
+                        self.palette.muted,
+                        UI.NSFontWeightSemibold,
+                    )
+                    line = self.surface((RAIL_COLUMN_WIDTH - 78, 1), self.palette.line, 0)
+                    line.setFrameOrigin_((67, y + section_height // 2))
+                    self.rail_column.addSubview_(line)
+                    self.rail_sections.append((heading, line))
+                y -= tile_height
                 rect = ((pad, y), (RAIL_COLUMN_WIDTH - 2 * pad, tile_height))
                 button = self.button(key, label, icon, rect, rail=True)
                 button.setToolTip_(label)
                 self.rail_column.addSubview_(button)
                 self.rail_items[key] = button
                 self.rail_rects[key] = rect
+                y -= gap
 
         self.rail_view.addSubview_(self.rail_progress)
         self.style_rail()
@@ -502,6 +529,9 @@ class Toolbar:
         self.rail_progress.layer().setBackgroundColor_(palette.accent.CGColor())
         if self.rail_heading is not None:
             self.rail_heading.setTextColor_(palette.muted)
+        for heading, line in self.rail_sections:
+            heading.setTextColor_(palette.muted)
+            line.layer().setBackgroundColor_(palette.line.CGColor())
         for key, button in self.rail_items.items():
             self.style_button_title(button)
             fill = palette.selected if key == self.rail_hover else palette.surface
@@ -1067,6 +1097,10 @@ class Toolbar:
         self.rail_slide = None
         self.render_rail()
 
+    def calibration_allowed(self, key):
+        kind = "full" if self.control_mode == "hybrid" else self.control_mode
+        return key == "calibration-" + kind
+
     def control_menu(self, key):
         self.cancel_mode()
         self.keyboard.stow()
@@ -1076,20 +1110,22 @@ class Toolbar:
         self.rail_dwell.reset()
         if key == "control":
             options = tuple(
-                (
-                    name,
-                    title,
-                    "checkmark.circle.fill" if name == "mode-" + self.control_mode else icon,
-                )
+                (name, title + (" · Etkin" if name == "mode-" + self.control_mode else ""), icon)
                 for name, title, icon in METHODS
             )
             title = "Kontrol yöntemi"
-            subtitle = "İşaretli yöntem etkin."
+            subtitle = "İmleci nasıl yönlendirmek istediğini seç."
         else:
             options = CALIBRATIONS
             title = "Kalibrasyon"
-            subtitle = "Tam kalibrasyonda önce baş, sonra göz turu yapılır."
+            subtitle = "Diğer seçenekler için önce kontrol yöntemini değiştir."
         self.render(title, subtitle, options + (("cancel", "Kapat", "xmark"),), columns=1)
+        if key != "control":
+            for name, _, _ in options:
+                if not self.calibration_allowed(name):
+                    self.rows[name].setEnabled_(False)
+                    self.rows[name].setAlphaValue_(0.8)
+                    del self.rects[name]  # Exclude disabled buttons from gaze dwell.
         self.open()
 
     def open_aac(self):
@@ -1318,6 +1354,8 @@ class Toolbar:
             self.start_voice()
             return
         if self.paused and key != "pause":
+            return
+        if key.startswith("calibration-") and not self.calibration_allowed(key):
             return
         if key.startswith(("mode-", "calibration-")) and self.select_control:
             self.release_drag()

@@ -66,6 +66,14 @@ function appearance(p){
   for(const el of document.querySelectorAll('[data-sensitivity]'))el.setAttribute('aria-pressed',String(el.dataset.sensitivity===(p.wink_sensitivity||'medium')));
   for(const el of document.querySelectorAll('[data-time]')){const v=p[el.dataset.time]??gestureTimes[el.dataset.time][2];el.querySelector('output').textContent=(v/1000).toFixed(2).replace('.',',')+' sn';const [lo,hi]=gestureTimes[el.dataset.time],g=timeGesture(el.dataset.time),off=g!==null&&!gestureOn(p,g);el.querySelector('[data-dir="-1"]').disabled=off||v<=lo;el.querySelector('[data-dir="1"]').disabled=off||v>=hi;el.closest('.time-row').classList.toggle('gesture-off',off);}
 }
+const movementCues={
+  wink_right:'Sağ gözünü kısa süre kapatıp aç. Sol gözün açık kalsın.',
+  wink_left:'Sol gözünü kısa süre kapatıp aç. Sağ gözün açık kalsın.',
+  smile:'Gülümse ve kısa süre tut.',
+  mouth_open:'Ağzını aç ve kısa süre açık tut.',
+  brows:'İki kaşını birlikte kaldır ve kısa süre tut.',
+  pucker:'Islık çalar gibi dudaklarını büz ve kısa süre tut.',
+};
 let movementKey='';
 function renderMovement(s){
   const step=s.movement,report=s.assessment,dialog=$('movementDialog');
@@ -75,11 +83,24 @@ function renderMovement(s){
   $('movementStart').disabled=['loading','stopping'].includes(s.camera);
   $('movementStart').textContent=s.camera==='ready'?'Testi başlat':'Kamerayı aç';
   if(step){
-    $('movementTitle').textContent=step.done?'Test tamamlandı':step.label+(step.name?' · '+step.repeat+'/3':'');
-    $('movementCue').textContent=step.done?'Özet sonuçları etkin profiline kaydet. Ayarları uygulamadan önce önerileri inceleyebilirsin.'
-      :step.warning||(!step.name?'Yüzünü rahat bırak ve doğal şekilde göz kırp.'
-      :!step.ready?'Hazırlan. Yüzünü dinlendir.'
-      :step.name.startsWith('wink')?'Şimdi tek gözünü kısa süre kapat ve aç.':'Şimdi hareketi bir kez yap, yaklaşık bir saniye tut ve bırak.');
+    $('movementStep').textContent=step.done?'Sonuçlar':step.name?'Hareket '+step.step+' / '+step.total:'Başlangıç';
+    $('movementRepeat').textContent=step.name?'Deneme '+step.repeat+' / 3':'';
+    [...$('movementTrack').children].forEach((bar,i)=>{
+      bar.classList.toggle('current',i===step.step-1);
+      bar.classList.toggle('past',step.done||i<step.step-1);
+    });
+    $('movementTitle').textContent=step.done?'Test tamamlandı':step.label;
+    const cue=step.done?(step.reliable.length?'Üç denemede de algılanan hareketler: '+step.reliable.join(', ')+'.'
+        :'Üç kez tutarlı algılanan hareket yok. Sonuçları inceleyip tekrar deneyebilirsin.')
+      :step.warning||(!step.ready?'Hazırlan. Yüzünü rahat bırak.'
+      :!step.name?'Dört saniye boyunca rahatça karşıya bak. Doğal şekilde göz kırpabilirsin.'
+      :step.detected?'Algılandı. Şimdi yüzünü rahat bırak.'
+      :movementCues[step.name]);
+    if($('movementCue').textContent!==cue)$('movementCue').textContent=cue;
+    $('movementMeter').hidden=!!step.done;
+    $('movementMeter').value=step.progress||0;
+    $('movementFeedback').textContent=step.done?(step.changes?step.changes+' ayar önerisi hazır. Kaydettikten sonra inceleyebilirsin.':'Önerilen ayar değişikliği yok.')
+      :step.feedback||(step.name?'Her denemede hareketi bir kez yap.':'Önce yüzünün dinlenme hâlini ölçüyoruz.');
     $('movementSkip').hidden=!step.name;
     $('movementFinish').hidden=!step.done;
     if(!dialog.open){
@@ -180,11 +201,8 @@ function renderProfiles(s){
     $('profileForm').hidden=true;
   }
   $('profileModeRow').hidden=s.model_name!=='head';
-  $('profileMode').value=s.preferences.preferred_mode;
-  const modes={head:'Baş',eye:'Göz',hybrid:'Hibrit'};
-  const modeStatus=s.target_mode?'Kalibrasyon bekleniyor · '+modes[s.target_mode]
-    :s.can_demo?'Etkin kontrol · '+modes[s.control_mode]:'İlk kalibrasyonda bu yöntem kullanılır.';
-  if($('modeStatus').textContent!==modeStatus)$('modeStatus').textContent=modeStatus;
+  const selected=s.target_mode||(s.can_demo?s.control_mode:s.preferences.preferred_mode);
+  if(!preferenceSaving&&$('profileMode').value!==selected)$('profileMode').value=selected;
 }
 function editProfile(action){
   const form=$('profileForm'),input=$('profileName'),deleting=action==='profile_delete';
@@ -394,7 +412,7 @@ function renderQuality(s){
   const results=Object.entries(s.quality||{});
   panel.replaceChildren();
   panel.hidden=!results.length;
-  $('recalibrateReady').hidden=s.model_name==='head'&&results.length>0;
+  $('recalibrateReady').hidden=s.model_name==='head'&&Boolean(s.quality?.[s.control_mode]);
   for(const [method,result] of results){
     const name=method==='head'?'Baş':'Göz';
     const row=document.createElement('div');
@@ -416,6 +434,7 @@ function renderQuality(s){
       const retry=document.createElement('button');
       retry.className='quiet';
       retry.textContent=name+' kalibrasyonunu yenile';
+      retry.disabled=method!==s.control_mode;
       retry.onclick=()=>act('retry_quality',{method});
       row.append(retry);
     }

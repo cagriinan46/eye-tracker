@@ -72,11 +72,11 @@
 <section class="setting-section profile-section">
   <h2>Kontrol ve hareketler</h2>
   <div id="profileModeRow" class="setting-row">
-    <div><label for="profileMode">Kontrol yöntemi</label><p id="modeStatus" role="status">İlk kalibrasyonda bu yöntem kullanılır.</p></div>
+    <div><label for="profileMode">Kontrol yöntemi</label></div>
     <select id="profileMode" class="gesture-select"><option value="head">Baş kontrolü</option><option value="eye">Göz kontrolü</option><option value="hybrid">Hibrit kontrol</option></select>
   </div>
   <div class="setting-row">
-    <div><h3>Kişisel hareket testi</h3><p>Yüzünü dinlendir, ardından altı hareketi üçer kez dene. Test sırasında masaüstü kontrolü durur.</p></div>
+    <div><h3>Kişisel hareket testi</h3><p>Hangi hareketleri rahatça tekrarlayabildiğini ölç. Zorlandığın hareketleri atlayabilirsin. Ayarları değiştirmeden önce önerileri incele.</p></div>
     <button id="movementStart" class="quiet">Testi başlat</button>
   </div>
   <div id="movementResults" hidden>
@@ -94,12 +94,18 @@
     </div>
   </div>
   <dialog id="movementDialog" aria-labelledby="movementTitle">
-    <div aria-live="polite"><h2 id="movementTitle"></h2><p id="movementCue"></p></div>
+    <div class="movement-header"><span id="movementStep"></span><span id="movementRepeat"></span></div>
+    <div id="movementTrack" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h2 id="movementTitle"></h2>
+    <p id="movementCue" role="status"></p>
+    <progress id="movementMeter" max="100" value="0" aria-label="Hareket ölçümü"></progress>
+    <p id="movementFeedback"></p>
+    <p class="movement-note">Test sırasında masaüstü kontrolü durur. Yüz görüntüsü kaydedilmez.</p>
     <p id="movementError" role="alert"></p>
     <div class="actions">
-      <button id="movementFinish" class="primary">Sonuçları kaydet ve göster</button>
+      <button id="movementFinish" class="primary">Sonuçları kaydet</button>
       <button id="movementSkip" class="quiet">Bu hareketi atla</button>
-      <button id="movementCancel" class="quiet">Testi iptal et</button>
+      <button id="movementCancel" class="quiet">Kaydetmeden çık</button>
     </div>
   </dialog>
 </section>

@@ -1349,9 +1349,42 @@ def test_control_submenus_use_existing_panel_and_cancel_safely(native_rail):
     bar.command("cancel")
     assert not bar.visible and not selected
     bar.command("calibrate")
-    assert list(bar.rects) == ["calibration-head", "calibration-eye", "calibration-full", "cancel"]
+    assert list(bar.rows) == ["calibration-head", "calibration-eye", "calibration-full", "cancel"]
+    assert list(bar.rects) == ["calibration-head", "cancel"]
     bar.command("calibration-full")
-    assert not bar.visible and selected == [("calibration", "full")]
+    assert bar.visible and not selected
+    bar.command("calibration-head")
+    assert not bar.visible and selected == [("calibration", "head")]
+
+
+@pytest.mark.parametrize("mode,kind", [("head", "head"), ("eye", "eye"), ("hybrid", "full")])
+def test_only_active_method_accepts_calibration(native_rail, mode, kind):
+    bar = native_rail
+    bar.control_mode = mode
+    bar.command("calibrate")
+    for key, button in bar.rows.items():
+        enabled = key in ("cancel", "calibration-" + kind)
+        assert button.isEnabled() == enabled
+        assert (key in bar.rects) == enabled
+
+
+def test_section_labels_do_not_overlap_rail_commands(native_rail):
+    bar = native_rail
+    bar.height = 720
+    bar.rail_expanded = True
+    bar.render_rail()
+    assert bar.rail_height <= bar.height
+    assert [label.stringValue() for label, _ in bar.rail_sections] == [
+        "Fare",
+        "İletişim",
+        "Kontrol",
+        "Sistem",
+    ]
+    for label, _ in bar.rail_sections:
+        bottom = label.frame().origin.y
+        top = bottom + label.frame().size.height
+        for (_, y), (_, height) in bar.rail_rects.values():
+            assert y >= top or y + height <= bottom
 
 
 def test_mode_change_releases_drag_and_cancels_pending_click(drag_desktop):

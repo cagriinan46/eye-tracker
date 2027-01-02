@@ -7,7 +7,7 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
     path = tmp_path / "settings.json"
     api = DesktopAPI(preferences_path=path)
     assert api.snapshot()["preferences"] == {
-        "theme": "lavender",
+        "theme": "dark",
         "reduced_motion": False,
         "word_suggestions": True,
         "keyboard_size": "medium",
@@ -101,7 +101,7 @@ def test_damaged_preferences_fall_back_safely(tmp_path):
     for value in ("broken", "null", "[]", '{"theme": "bad"}'):
         path.write_text(value)
         api = DesktopAPI(preferences_path=path)
-        assert api.snapshot()["preferences"]["theme"] == "lavender"
+        assert api.snapshot()["preferences"]["theme"] == "dark"
         assert path.read_text() == value
 
 
@@ -113,7 +113,7 @@ def test_preferences_write_failure_keeps_previous_settings_and_calibration(tmp_p
     api._session.calibrated = True
     result = api.command("preferences", {"theme": "sage"})
     assert not result["ok"]
-    assert api.snapshot()["preferences"]["theme"] == "lavender"
+    assert api.snapshot()["preferences"]["theme"] == "dark"
     assert api.snapshot()["phase"] == "ready"
     assert api.snapshot()["can_demo"]
 
@@ -133,11 +133,25 @@ def test_new_desktop_themes_can_be_saved_and_reloaded(tmp_path):
     path = tmp_path / "settings.json"
     api = DesktopAPI(preferences_path=path)
     try:
-        for theme in ("atlas", "copper", "ocean", "plum", "dark"):
+        for theme in ("dark", "sage", "copper", "sunflower"):
             assert api.command("preferences", {"theme": theme})["ok"]
             assert json.loads(path.read_text())["profiles"]["default"]["settings"]["theme"] == theme
     finally:
         api.close()
     reloaded = DesktopAPI(preferences_path=path)
-    assert reloaded.snapshot()["preferences"]["theme"] == "dark"
+    assert reloaded.snapshot()["preferences"]["theme"] == "sunflower"
     reloaded.close()
+
+
+def test_removed_themes_fall_back_without_losing_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    for theme in ("lavender", "atlas", "ocean", "plum"):
+        path.write_text(json.dumps({"theme": theme, "reduced_motion": True}))
+        api = DesktopAPI(preferences_path=path)
+        try:
+            settings = api.snapshot()["preferences"]
+            assert settings["theme"] == "dark"
+            assert settings["reduced_motion"]
+            assert not api.command("preferences", {"theme": theme})["ok"]
+        finally:
+            api.close()

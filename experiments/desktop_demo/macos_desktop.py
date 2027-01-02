@@ -267,7 +267,7 @@ class MacOSDesktop:
         self.ring_layer.setCornerRadius_(RING_RADIUS)
 
         def theme():
-            return self.api_pref("theme", "lavender")
+            return self.api_pref("theme", "dark")
 
         self.ring_palette = palette_for(theme())
         self.ring_layer.setBorderColor_(self.ring_palette.accent.CGColor())

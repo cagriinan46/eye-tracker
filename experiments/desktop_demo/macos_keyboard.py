@@ -235,7 +235,7 @@ class FocusKeyboard:
         suggestions_enabled,
         size=lambda: "small",
         position=lambda: "auto",
-        theme=lambda: "lavender",
+        theme=lambda: "dark",
     ):
         self.suggester = suggester
         self.suggestions_enabled = suggestions_enabled

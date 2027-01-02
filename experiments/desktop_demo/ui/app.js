@@ -688,6 +688,6 @@ function connect(){
 window.addEventListener('pywebviewready',connect);
 show('preparation');
 page('home');
-appearance({theme:'lavender',reduced_motion:false});
+appearance({theme:'dark',reduced_motion:false});
 connect();
 setTimeout(()=>{if(!api)notice('Uygulama başlatılamadı. Pencereyi kapatıp yeniden aç.');},10000);

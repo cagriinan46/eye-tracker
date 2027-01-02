@@ -10,6 +10,10 @@ from experiments.desktop_demo.runtime import DesktopAPI
     "phrase,expected",
     [
         (" SOL  TIK!", "left"),
+        ("Sol tik.", "left"),
+        ("Sağ klik", "right"),
+        ("Tarayıcı aç!", "browser"),
+        ("Tarayıcıyı açma", ""),
         ("Sağ tıkla.", "right"),
         ("ÇİFT TIK", "double"),
         ("Yukarı kaydır", "up"),
@@ -66,7 +70,7 @@ def test_microphones_resolve_current_index_and_isolate_profiles(tmp_path, monkey
 @pytest.fixture
 def request_voice(monkeypatch):
     def start(self, target):
-        assert target == "voice" and self.seconds == 4
+        assert target == "voice" and self.seconds == 2
         self.phase = "listening"
 
     monkeypatch.setattr(dictation.Dictation, "start", start)
@@ -85,10 +89,10 @@ def test_only_one_click_after_stable_target(request_voice):
     for i in range(15):
         assert session.poll(1 + i / 10, 1 + i / 10, 42, False, None) is None
     assert session.poll(2.5, 2.5, 42, False, (300, 200)) is None
-    for i in range(12):
+    for i in range(10):
         t = 2.6 + i / 10
         assert session.poll(t, t, 42, False, (100, 120)) is None
-    assert session.poll(3.9, 3.9, 42, False, (101, 120)) == ("double", (100, 120))
+    assert session.poll(3.6, 3.6, 42, False, (101, 120)) == ("double", (100, 120))
     assert session.poll(4, 4, 42, False, (100, 120)) is None
 
 

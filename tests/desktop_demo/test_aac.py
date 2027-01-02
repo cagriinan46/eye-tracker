@@ -94,3 +94,15 @@ def test_editor_keeps_text_private_and_supports_turkish(monkeypatch):
     keyboard.dispose()
     keyboard.press("a")
     assert keyboard.editor.text == ""
+
+
+def test_builtin_card_art_is_available_locally():
+    module = pytest.importorskip("experiments.desktop_demo.macos_aac")
+    names = {"star"}
+    for _, category_icon, cards in module.CATEGORIES.values():
+        names.add(category_icon)
+        names.update(icon for _, icon in cards)
+    for name in names:
+        image = module.card_image(name)
+        assert image and image.isValid(), name
+        assert tuple(image.size()) == (44, 44)

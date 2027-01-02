@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 DEFAULTS = {
-    "theme": "lavender",
+    "theme": "dark",
     "reduced_motion": False,
     "word_suggestions": True,
     "keyboard_size": "medium",
@@ -64,7 +64,7 @@ SENSITIVITIES = ("low", "medium", "high")
 # Desktop magnet strength (Issue #160): "off" or a RingMagnet level.
 MAGNET_STRENGTHS = ("off", "weak", "medium", "strong")
 KEYBOARD_SIZES = ("small", "medium", "large")
-THEMES = ("lavender", "sunflower", "sage", "dark", "atlas", "copper", "ocean", "plum")
+THEMES = ("sunflower", "sage", "dark", "copper")
 DEFAULT_PATH = Path.home() / ".eye-tracker" / "desktop-preferences.json"
 
 
@@ -151,6 +151,12 @@ def _phrases(values):
     return phrases
 
 
+def _saved_settings(values):
+    if isinstance(values, dict) and values.get("theme") in ("lavender", "atlas", "ocean", "plum"):
+        values = values | {"theme": DEFAULTS["theme"]}
+    return validated(values)
+
+
 class Profiles:
     """Keep the active ID and all settings in one atomic local write."""
 
@@ -172,7 +178,7 @@ class Profiles:
                         raise ValueError
                     entries[key] = {
                         "name": _name(entry["name"]),
-                        "settings": validated(entry["settings"]),
+                        "settings": _saved_settings(entry["settings"]),
                     }
                     if "phrases" in entry:
                         entries[key]["phrases"] = _phrases(entry["phrases"])
@@ -182,7 +188,7 @@ class Profiles:
                 self.entries, self.active = entries, data["active"]
             else:
                 # Upgrade the flat file on the first successful write.
-                self.entries["default"]["settings"] = validated(data)
+                self.entries["default"]["settings"] = _saved_settings(data)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError):

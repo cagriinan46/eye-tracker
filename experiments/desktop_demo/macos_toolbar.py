@@ -238,7 +238,7 @@ class Toolbar:
         recentre=None,
         head_mode=False,
         scroll_stop_hint=lambda: SCROLL_STOP_HINTS["long_blink"],
-        theme=lambda: "lavender",
+        theme=lambda: "dark",
         reduced_motion=lambda: False,
         mouth_scroll=lambda: False,
         switch_workspace=None,

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr" data-theme="lavender"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Eye Tracker</title><style>/*STYLE*/</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="camera" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></symbol><symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></symbol><symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol><symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol><symbol id="circle" viewBox="0 0 64 64"><circle cx="32" cy="32" r="23"/></symbol><symbol id="square" viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="6"/></symbol><symbol id="triangle" viewBox="0 0 64 64"><path d="M32 9 57 53H7Z"/></symbol><symbol id="diamond" viewBox="0 0 64 64"><path d="m32 5 27 27-27 27L5 32Z"/></symbol><symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/></symbol><symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol><symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3v.2"/></symbol><symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="keyboardIcon" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol></defs></svg>
+<html lang="tr" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Eye Tracker</title><style>/*STYLE*/</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="camera" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></symbol><symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></symbol><symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol><symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol><symbol id="circle" viewBox="0 0 64 64"><circle cx="32" cy="32" r="23"/></symbol><symbol id="square" viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="6"/></symbol><symbol id="triangle" viewBox="0 0 64 64"><path d="M32 9 57 53H7Z"/></symbol><symbol id="diamond" viewBox="0 0 64 64"><path d="m32 5 27 27-27 27L5 32Z"/></symbol><symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/></symbol><symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol><symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3v.2"/></symbol><symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="keyboardIcon" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol></defs></svg>
 
 <div class="window">
 <div id="notice" class="notice hidden" role="alert"><span id="error"></span><button id="dismissError" aria-label="Bildirimi kapat">Kapat</button></div>
@@ -129,10 +129,6 @@
 <section class="setting-section theme-section">
   <h2>Renk teması</h2>
   <div class="themes" role="group" aria-label="Renk teması">
-    <button class="theme-choice" data-theme-choice="lavender" aria-pressed="false">
-      <span class="theme-preview lavender" aria-hidden="true"><span></span></span>
-      <span class="theme-name">Lavanta<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
-    </button>
     <button class="theme-choice" data-theme-choice="sunflower" aria-pressed="false">
       <span class="theme-preview sunflower" aria-hidden="true"><span></span></span>
       <span class="theme-name">Ayçiçeği<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
@@ -145,21 +141,9 @@
       <span class="theme-preview dark" aria-hidden="true"><span></span></span>
       <span class="theme-name">Gece<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
     </button>
-    <button class="theme-choice" data-theme-choice="atlas" aria-pressed="false">
-      <span class="theme-preview atlas" aria-hidden="true"><span></span></span>
-      <span class="theme-name">Atlas<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
-    </button>
     <button class="theme-choice" data-theme-choice="copper" aria-pressed="false">
       <span class="theme-preview copper" aria-hidden="true"><span></span></span>
       <span class="theme-name">Bakır<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
-    </button>
-    <button class="theme-choice" data-theme-choice="ocean" aria-pressed="false">
-      <span class="theme-preview ocean" aria-hidden="true"><span></span></span>
-      <span class="theme-name">Okyanus<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
-    </button>
-    <button class="theme-choice" data-theme-choice="plum" aria-pressed="false">
-      <span class="theme-preview plum" aria-hidden="true"><span></span></span>
-      <span class="theme-name">Erik<span class="selected-mark"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span></span>
     </button>
   </div></section>
 <section class="setting-section"><h2>Klavye</h2>

@@ -42,10 +42,10 @@ def test_appearance_survives_restart_without_camera_or_calibration(tmp_path):
         "pucker_hold_ms": 800,
         "brows_hold_ms": 400,
     }
-    assert api.command("preferences", {"theme": "sunflower", "reduced_motion": True})["ok"]
+    assert api.command("preferences", {"theme": "copper", "reduced_motion": True})["ok"]
     other = DesktopAPI(preferences_path=path)
     assert other.snapshot()["preferences"] == {
-        "theme": "sunflower",
+        "theme": "copper",
         "reduced_motion": True,
         "word_suggestions": True,
         "keyboard_size": "medium",
@@ -133,7 +133,7 @@ def test_new_desktop_themes_can_be_saved_and_reloaded(tmp_path):
     path = tmp_path / "settings.json"
     api = DesktopAPI(preferences_path=path)
     try:
-        for theme in ("atlas", "copper", "ocean", "plum", "dark"):
+        for theme in ("lavender", "sage", "copper", "dark"):
             assert api.command("preferences", {"theme": theme})["ok"]
             assert json.loads(path.read_text())["profiles"]["default"]["settings"]["theme"] == theme
     finally:
@@ -141,3 +141,17 @@ def test_new_desktop_themes_can_be_saved_and_reloaded(tmp_path):
     reloaded = DesktopAPI(preferences_path=path)
     assert reloaded.snapshot()["preferences"]["theme"] == "dark"
     reloaded.close()
+
+
+def test_removed_themes_fall_back_without_losing_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    for theme in ("sunflower", "atlas", "ocean", "plum"):
+        path.write_text(json.dumps({"theme": theme, "reduced_motion": True}))
+        api = DesktopAPI(preferences_path=path)
+        try:
+            settings = api.snapshot()["preferences"]
+            assert settings["theme"] == "lavender"
+            assert settings["reduced_motion"]
+            assert not api.command("preferences", {"theme": theme})["ok"]
+        finally:
+            api.close()

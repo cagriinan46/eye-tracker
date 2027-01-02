@@ -40,7 +40,7 @@ def test_legacy_settings_migrate_and_profiles_survive_restart(tmp_path):
     }
     assert api.command("profile_switch", {"id": "default"})["ok"]
     assert api.snapshot()["preferences"] == old == preferences.load(path)
-    assert not api.command("preferences", {"profile_id": new_id, "theme": "ocean"})["ok"]
+    assert not api.command("preferences", {"profile_id": new_id, "theme": "copper"})["ok"]
     assert preferences.load(path) == old
 
 

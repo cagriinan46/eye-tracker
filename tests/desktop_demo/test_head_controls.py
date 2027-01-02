@@ -672,10 +672,10 @@ def test_rail_updates_theme_while_open(native_rail):
     t.command("menu")
     button = t.rail_items["scroll"]
     assert button.contentTintColor().redComponent() == pytest.approx(0xC6 / 255)
-    t.theme = lambda: "ocean"
+    t.theme = lambda: "copper"
     t.update_rail(1.0, 1.0, (400, 400), None, True)
     assert t.rail_expanded
-    assert button.contentTintColor().redComponent() == pytest.approx(0x57 / 255)
+    assert button.contentTintColor().redComponent() == pytest.approx(0xE6 / 255)
 
 
 def test_settings_from_the_rail_only_opens_the_web_page(native_rail):
@@ -696,11 +696,11 @@ def test_precision_controls_recolor_in_place_with_active_dwell(native_rail):
     t.set_hover("precise-up", 0.5)
     button = t.rows["precise-up"]
     previous = button.layer().backgroundColor()
-    t.theme = lambda: "ocean"
+    t.theme = lambda: "copper"
     t.update_rail(1.0, 1.0, (400, 400), None, True)
     assert t.rows["precise-up"] is button and t.hover == "precise-up"
     assert button.layer().backgroundColor() != previous
-    assert button.contentTintColor().redComponent() == pytest.approx(0x57 / 255)
+    assert button.contentTintColor().redComponent() == pytest.approx(0xE6 / 255)
     assert t.progress_mark == 10 and not t.progress.isHidden()
 
 

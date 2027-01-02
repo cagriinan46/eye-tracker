@@ -232,7 +232,12 @@ class MacOSDesktop:
         self.window_hidden_for_desktop = True
 
     def select_control(self, menu, choice):
-        if self.api.select_control(menu, choice):
+        try:
+            calibrate = self.api.select_control(menu, choice)
+        except OSError:
+            self.toolbar.show_hint("Kontrol yöntemi kaydedilemedi. Önceki yöntem korunuyor.")
+            return
+        if calibrate:
             self.show_app_window()
 
     def prepare(self):

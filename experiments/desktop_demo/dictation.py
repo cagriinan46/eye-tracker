@@ -74,25 +74,44 @@ def _verified_checkpoint():
     raise RuntimeError(f"Türkçe dikte modeli ({', '.join(rejected)}) doğrulanamadı.")
 
 
-def transcribe_audio(audio):
+def _load_model():
+    weights = _verified_checkpoint()
+    sys.path.insert(0, str(ASSETS / "speech-runtime"))
+    import whisper
+
+    return whisper.load_model(str(weights), device="cpu")
+
+
+def transcribe_audio(audio, *, command_model=None):
     import numpy as np
 
     audio = np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768
     if len(audio) < 8000 or np.abs(audio).max() < 0.008:
         raise RuntimeError("Yeterli konuşma sesi alınamadı.")
-    weights = _verified_checkpoint()
-
-    sys.path.insert(0, str(ASSETS / "speech-runtime"))
-    import whisper
-
-    model = whisper.load_model(str(weights), device="cpu")
-    return model.transcribe(
+    options = {}
+    if command_model is not None:
+        # Supply vocabulary only for short commands. Free dictation stays unprompted.
+        options["initial_prompt"] = (
+            "Türkçe bilgisayar komutları. Tarayıcıyı aç. Sol tık. Sağ tık. Çift tık. "
+            "Yukarı kaydır. Aşağı kaydır. Klavyeyi aç. Klavyeyi kapat. Kafa ortala. "
+            "Geri git. İleri git. Sayfayı yenile. Duraklat. Devam et."
+        )
+    model = command_model if command_model is not None else _load_model()
+    result = model.transcribe(
         audio,
         language="tr",
         fp16=False,
         temperature=0,
         condition_on_previous_text=False,
-    )["text"].strip()
+        **options,
+    )
+    if command_model is not None:
+        segments = result.get("segments", [])
+        if not segments or any(
+            part["no_speech_prob"] >= 0.6 or part["avg_logprob"] < -1 for part in segments
+        ):
+            raise RuntimeError("Ses net değil. Komutu tekrar söyle.")
+    return result["text"].strip()
 
 
 class Dictation:
@@ -122,11 +141,18 @@ class Dictation:
         return True
 
     def _run(self, target):
+        decoder = None
         try:
             _local_checkpoints()
             mic = microphone(self.device)
             if self.cancelled.is_set():
                 return
+            args = [str(PYTHON), "-m", "experiments.desktop_demo.dictation"]
+            if target == "voice":
+                args.append("--voice")
+            decoder = subprocess.Popen(
+                args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            )
             self.process = subprocess.Popen(
                 [
                     FFMPEG,
@@ -171,24 +197,22 @@ class Dictation:
             if not audio and error:
                 raise RuntimeError("Mikrofon açılamadı. macOS mikrofon iznini kontrol et.")
             self.phase = "processing"
-            result = subprocess.run(
-                [str(PYTHON), "-m", "experiments.desktop_demo.dictation"],
-                input=audio,
-                capture_output=True,
-                timeout=45,
-            )
-            details = result.stderr.decode(errors="replace").strip()
-            if result.returncode:
+            output, diagnostics = decoder.communicate(input=audio, timeout=45)
+            details = diagnostics.decode(errors="replace").strip()
+            if decoder.returncode:
                 raise RuntimeError(details)
             if details:
                 logging.getLogger(__name__).warning("Dikte: %s", details)
-            text = result.stdout.decode().strip()
+            text = output.decode().strip()
             if not self.cancelled.is_set():
                 self.results.put((target, text, None))
         except Exception as error:
             if not self.cancelled.is_set():
                 self.results.put((target, None, str(error)))
         finally:
+            if decoder is not None and decoder.poll() is None:
+                decoder.kill()
+                decoder.communicate()
             if self.process is not None and self.process.poll() is None:
                 self.process.kill()
                 self.process.communicate()
@@ -201,6 +225,8 @@ class Dictation:
 
 if __name__ == "__main__":
     try:
-        print(transcribe_audio(sys.stdin.buffer.read()))
+        # Load during microphone capture, before waiting for the complete PCM buffer.
+        model = _load_model() if sys.argv[1:] == ["--voice"] else None
+        print(transcribe_audio(sys.stdin.buffer.read(), command_model=model))
     except Exception as error:
         sys.exit(str(error))

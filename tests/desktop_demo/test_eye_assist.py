@@ -738,6 +738,9 @@ def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
         api._desktop_active = True
         assert api.select_control("mode", "eye")
         assert api.snapshot()["calibration_kind"] == "eye"
+        assert api.snapshot()["target_mode"] == "eye"
+        assert api.snapshot()["preferences"]["preferred_mode"] == "eye"
+        assert api.control_mode == "head"
         wait_for(lambda: api.snapshot()["eye_status"] == "ready")
         stages, state = calibrate(api)
         assert stages == ["eye"] and state["control_mode"] == "eye"
@@ -750,6 +753,7 @@ def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
         assert api.desktop_sample()[1][1] == pytest.approx((0.5, 0.5), abs=0.02)
         assert api.drain_eye_points() is None
         assert not api.select_control("mode", "head")
+        assert api.snapshot()["preferences"]["preferred_mode"] == "head"
         wait_for(lambda: model.modes[-1] == "off")
         assert api.supports_recentre()
         assert not api.select_control("mode", "eye")
@@ -765,6 +769,8 @@ def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
         for mode in ("eye", "head", "hybrid"):
             assert not api.select_control("mode", mode)
             assert api.control_mode == mode
+        assert not api.select_control("calibration", "eye")
+        assert not api.select_control("mode", "eye")
         assert api.select_control("calibration", "eye")
         wait_for(lambda: api.snapshot()["eye_status"] == "ready")
         stages, state = calibrate(api)
@@ -772,6 +778,7 @@ def test_switch_control_and_recalibrate_independently(monkeypatch, tmp_path):
         assert api._eye_mapping.report["nose_round_points"] == 13
         pure = api._pure_mapping
         api._desktop_active = True
+        assert not api.select_control("mode", "head")
         assert api.select_control("calibration", "head")
         stages, state = calibrate(api)
         assert stages == ["head"] and state["eye_calibrated"]
@@ -791,6 +798,8 @@ def test_cancel_and_failed_refit_keep_previous_controls(monkeypatch, tmp_path):
         original = api._pure_mapping, api._eye_mapping
         for kind in ("head", "eye", "full"):
             api._desktop_active = True
+            mode = "hybrid" if kind == "full" else kind
+            assert not api.select_control("mode", mode)
             assert api.select_control("calibration", kind)
             if kind != "head":
                 wait_for(lambda: api.snapshot()["eye_status"] == "ready")
@@ -798,7 +807,7 @@ def test_cancel_and_failed_refit_keep_previous_controls(monkeypatch, tmp_path):
             api.command("pause")
             state = api.snapshot()
             assert state["phase"] == "ready" and state["head_calibrated"]
-            assert state["hybrid_calibrated"] and state["control_mode"] == "hybrid"
+            assert state["hybrid_calibrated"] and state["control_mode"] == mode
             assert (api._pure_mapping, api._eye_mapping) == original
 
         def rejected(*args):
@@ -806,7 +815,8 @@ def test_cancel_and_failed_refit_keep_previous_controls(monkeypatch, tmp_path):
 
         model.fit = rejected
         api._desktop_active = True
-        api.select_control("calibration", "head")
+        assert not api.select_control("mode", "head")
+        assert api.select_control("calibration", "head")
         _, state = calibrate(api)
         assert state["desktop_error"] == "fit rejected" and state["camera"] == "ready"
         assert state["head_calibrated"] and state["hybrid_calibrated"]
@@ -871,6 +881,8 @@ def test_eye_failure_and_camera_restart_do_not_reuse_old_measurements(monkeypatc
         calibrate(api)
         previous = api._pure_mapping
         api._desktop_active = True
+        assert not api.select_control("calibration", "eye")
+        assert not api.select_control("mode", "eye")
         assert api.select_control("calibration", "eye")
         model.fail_in_round = True
         _, state = calibrate(api)
@@ -918,6 +930,8 @@ def test_full_quality_checks_use_independent_predictions(monkeypatch, tmp_path):
         head, eye = state["quality"]["head"], state["quality"]["eye"]
         assert head["n"] == eye["n"] == 30
         assert head["mean_px"] > 100 and eye["mean_px"] < 10
+        assert not api.command("retry_quality", {"method": "head"})["ok"]
+        assert not api.select_control("mode", "head")
         assert api.command("retry_quality", {"method": "head"})["ok"]
         assert api.snapshot()["calibration_kind"] == "head"
         _, state = calibrate(api, until="check")

@@ -4,6 +4,7 @@ import re
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import AppKit as UI
 
@@ -13,42 +14,53 @@ from .macos_keyboard import FocusKeyboard
 CATEGORIES = {
     "needs": (
         "Temel ihtiyaçlar",
-        "drop.fill",
+        "house",
         (
-            ("Su istiyorum", "drop.fill"),
-            ("Acıktım", "fork.knife"),
-            ("Tuvalete gitmeliyim", "figure.stand"),
-            ("Dinlenmek istiyorum", "bed.double.fill"),
-            ("Üşüyorum", "snowflake"),
-            ("Sıcakladım", "sun.max.fill"),
+            ("Su istiyorum", "droplet"),
+            ("Acıktım", "fork_and_knife"),
+            ("Tuvalete gitmeliyim", "toilet"),
+            ("Dinlenmek istiyorum", "bed"),
+            ("Üşüyorum", "cold_face"),
+            ("Sıcakladım", "hot_face"),
         ),
     ),
     "health": (
         "Sağlık",
-        "heart.fill",
+        "red_heart",
         (
-            ("Yardıma ihtiyacım var", "hand.raised.fill"),
-            ("Ağrım var", "bolt.fill"),
-            ("İyi hissetmiyorum", "heart.text.square"),
-            ("Başım dönüyor", "arrow.triangle.2.circlepath"),
-            ("Pozisyonumu değiştir", "arrow.left.arrow.right"),
-            ("Yanımda kal", "person.2.fill"),
+            ("Yardıma ihtiyacım var", "sos_button"),
+            ("Ağrım var", "face_with_head-bandage"),
+            ("İyi hissetmiyorum", "nauseated_face"),
+            ("Başım dönüyor", "face_with_spiral_eyes"),
+            ("Pozisyonumu değiştir", "left-right_arrow"),
+            ("Yanımda kal", "busts_in_silhouette"),
         ),
     ),
     "daily": (
         "Günlük iletişim",
-        "bubble.left.fill",
+        "speech_balloon",
         (
-            ("Evet", "checkmark.circle.fill"),
-            ("Hayır", "xmark.circle.fill"),
-            ("Teşekkür ederim", "heart.fill"),
-            ("Merhaba", "hand.wave.fill"),
-            ("Bir dakika lütfen", "clock.fill"),
-            ("Tekrar eder misin?", "repeat"),
+            ("Evet", "check_mark_button"),
+            ("Hayır", "cross_mark"),
+            ("Teşekkür ederim", "heart_hands"),
+            ("Merhaba", "waving_hand"),
+            ("Bir dakika lütfen", "hourglass_not_done"),
+            ("Tekrar eder misin?", "repeat_button"),
         ),
     ),
 }
-STOP = ("aac-stop", "Sesi durdur", "stop.fill")
+
+
+# Microsoft Fluent Emoji, distributed locally under fluent/LICENSE.
+def card_image(name):
+    path = Path(__file__).with_name("fluent") / (name + ".png")
+    image = UI.NSImage.alloc().initWithContentsOfFile_(str(path))
+    if image:
+        image.setSize_((44, 44))
+    return image
+
+
+STOP = ("aac-stop", "Okumayı durdur", "stop.fill")
 BACK = ("aac-home", "Geri", "chevron.left")
 WRITE = ("aac-write", "Cümle yaz", "keyboard")
 MISSING = "Türkçe ses bulunamadı. macOS erişilebilirlik ayarlarından Türkçe ses ekle."
@@ -221,6 +233,11 @@ class CommunicationPanel:
             title,
             MISSING if self.speaker.ready and not self.speaker.name else subtitle,
             items,
+            icons={
+                key: card_image(icon)
+                for key, _, icon in items
+                if key.startswith("aac-card-") or key[4:] in CATEGORIES or icon == "star"
+            },
             columns=columns,
         )
         self.bar.open()
@@ -230,7 +247,7 @@ class CommunicationPanel:
         self.page = 0
         items = [("aac-" + key, title, icon) for key, (title, icon, _) in CATEGORIES.items()]
         items += [
-            ("aac-personal", "İfadelerim", "star.fill"),
+            ("aac-personal", "İfadelerim", "star"),
             WRITE,
             STOP,
             ("aac-close", "Kapat", "xmark"),
@@ -246,9 +263,7 @@ class CommunicationPanel:
         else:
             self.page = min(self.page, max(0, (len(self.saved) - 1) // 4))
             title = "İfadelerim"
-            self.cards = [
-                (text, "star.fill") for text in self.saved[self.page * 4 : self.page * 4 + 4]
-            ]
+            self.cards = [(text, "star") for text in self.saved[self.page * 4 : self.page * 4 + 4]]
             extra = [WRITE]
             if self.saved:
                 extra.append(
@@ -275,7 +290,7 @@ class CommunicationPanel:
         items = [
             ("aac-speak", "Seslendir", "speaker.wave.2.fill"),
             STOP,
-            ("aac-save", "Kaydet", "checkmark"),
+            ("aac-save", "Cümleyi kaydet", "checkmark"),
         ]
         if index is not None:
             items.append(("aac-delete", "Sil", "trash"))

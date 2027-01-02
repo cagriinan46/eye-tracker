@@ -56,3 +56,24 @@ def test_transcription_rejects_a_modified_checkpoint_before_loading_whisper(
 
     with pytest.raises(RuntimeError, match=rf"{checkpoint}.*doğrulanamadı"):
         dictation.transcribe_audio(b"\x00\x10" * 8000)
+
+
+@pytest.mark.parametrize(
+    "silence,score,accepted", [(0.05, -0.3, True), (0.7, -0.3, False), (0.05, -1.2, False)]
+)
+def test_voice_vocabulary_and_uncertain_audio(silence, score, accepted):
+    def transcribe(audio, **options):
+        assert "Sol tık" in options["initial_prompt"]
+        assert "Tarayıcıyı aç" in options["initial_prompt"]
+        return {
+            "text": "Sol tık.",
+            "segments": [{"no_speech_prob": silence, "avg_logprob": score}],
+        }
+
+    model = SimpleNamespace(transcribe=transcribe)
+    audio = b"\x00\x10" * 8000
+    if accepted:
+        assert dictation.transcribe_audio(audio, command_model=model) == "Sol tık."
+    else:
+        with pytest.raises(RuntimeError, match="Ses net değil"):
+            dictation.transcribe_audio(audio, command_model=model)

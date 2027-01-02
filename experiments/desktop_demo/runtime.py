@@ -195,10 +195,15 @@ class DesktopAPI:
                     kind = "eye"
                 elif choice == "hybrid" and self._eye_mapping is None:
                     kind = "eye" if self._head_valid and self._nose_round_eyes else "full"
+                if choice != self._preferences["preferred_mode"]:
+                    self._profiles.update("preferences", {"preferred_mode": choice})
+                    self._preferences = self._profiles.settings
                 target = choice
             elif menu == "calibration" and choice in ("head", "eye", "full"):
                 kind = choice
                 target = "hybrid" if kind == "full" else kind
+                if target != self.control_mode:
+                    return False
             else:
                 raise ValueError("Geçersiz kalibrasyon.")
             self._reset_control()
@@ -533,6 +538,7 @@ class DesktopAPI:
                 control_mode=self.control_mode,
                 control_epoch=self.control_epoch,
                 calibration_kind=self._calibration_kind,
+                target_mode=self._target_mode,
                 head_calibrated=self._head_valid,
                 hybrid_calibrated=self._eye_mapping is not None,
                 preview=self._preview if self._preview_visible else None,
@@ -696,9 +702,9 @@ class DesktopAPI:
                             }
                     if action == "preferences":
                         if (
-                            "eye_assist" in payload
+                            ("eye_assist" in payload or "preferred_mode" in payload)
                             and self._model_name == "head"
-                            and self._head_valid
+                            and s.calibrated
                         ):
                             self.select_control("mode", self._preferences["preferred_mode"])
                         if s.keyboard is not None:
@@ -802,7 +808,8 @@ class DesktopAPI:
                     method = payload.get("method")
                     if s.phase != "ready" or method not in s.quality or self._desktop_active:
                         raise ValueError("Kalibrasyon sonucu bulunamadı.")
-                    self.select_control("calibration", method)
+                    if not self.select_control("calibration", method):
+                        raise ValueError("Önce kontrol yöntemini değiştir.")
                 elif action == "retry_calibration":
                     self._desktop_active = False
                     if self._camera != "ready" or not self._focused:

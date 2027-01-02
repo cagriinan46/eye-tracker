@@ -8,7 +8,11 @@ from .dictation import Dictation
 
 PHRASES = {
     "sol tık": "left",
+    "sol klik": "left",
+    "sola tıkla": "left",
     "sol tıkla": "left",
+    "sağ klik": "right",
+    "sağa tıkla": "right",
     "sağ tık": "right",
     "sağ tıkla": "right",
     "çift tık": "double",
@@ -17,6 +21,7 @@ PHRASES = {
     "aşağı kaydır": "down",
     "klavyeyi aç": "keyboard_open",
     "klavyeyi kapat": "keyboard_close",
+    "tarayıcı aç": "browser",
     "tarayıcıyı aç": "browser",
     "varsayılan tarayıcıyı aç": "browser",
     "kafa ortala": "recentre",
@@ -36,14 +41,15 @@ TARGETS = {
 }
 STATUS = {
     "opening": "Mikrofon açılıyor…",
-    "listening": "Dinleniyor · 4 sn",
+    "listening": "Dinleniyor · 2 sn",
     "processing": "Sesli komut işleniyor…",
 }
 
 
 def match_command(text):
     text = unicodedata.normalize("NFC", text).translate(str.maketrans("Iİ", "ıi")).lower()
-    return PHRASES.get(" ".join(text.split()).rstrip(".!"))
+    text = " ".join(text.split()).rstrip(".!")
+    return PHRASES.get(text.replace("tik", "tık"))
 
 
 class VoiceCommand:
@@ -51,7 +57,7 @@ class VoiceCommand:
         self.pid = pid
         self.deadline = now + 58
         self.results = queue.Queue()
-        self.recorder = Dictation(self.results, seconds=4)
+        self.recorder = Dictation(self.results, seconds=2)
         self.recorder.device = device
         self.action = None
         self.can_recentre = False
@@ -92,7 +98,7 @@ class VoiceCommand:
                 self.status = "Kafanı rahat, orta bir duruşa getir.\n2,5 sn sonra ortalanacak."
                 return
             if self.action in TARGETS:
-                self.status = TARGETS[self.action] + "\nHedefte 1,2 sn sabit kal."
+                self.status = TARGETS[self.action] + "\nHedefte 1 sn sabit kal."
                 self.deadline = now + 12
                 return
         if self.recentre_at is not None and now < self.recentre_at:
@@ -105,7 +111,7 @@ class VoiceCommand:
                 self.anchor = point
                 self.since = stamp
                 return
-            if stamp - self.since < 1.2:
+            if stamp - self.since < 1.0:
                 return
         self.done = True
         return self.action, self.anchor

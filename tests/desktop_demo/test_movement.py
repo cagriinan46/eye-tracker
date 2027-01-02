@@ -147,3 +147,41 @@ def test_skip_and_cancel_leave_profile_untouched(tmp_path):
     assert api.command("movement_cancel", skip)["ok"]
     assert not api.snapshot()["assessment"]
     assert api.snapshot()["preferences"] == DEFAULTS
+
+
+def test_no_gesture_does_not_consume_a_repetition():
+    test = MovementTest(DEFAULTS, 0)
+    run_step(test, None)
+    start_time = test.after
+    for i in range(165):
+        t = start_time + i / 20
+        test.feed([[t, 0, 0, 0, 0, 0, 0]], t)
+    assert test.snapshot()["repeat"] == 1
+    assert test.snapshot()["warning"] and not test.trials
+
+
+def test_live_feedback_waits_for_release_and_replays_short_holds():
+    test = MovementTest(DEFAULTS, 0)
+    run_step(test, None)
+    for _ in range(2):
+        test.advance(test.after, skip=True)
+    assert test.snapshot()["name"] == "smile"
+    for repeat in range(3):
+        start_time = test.after
+        for i in range(61):
+            t = start_time + i / 20
+            smile = 0.95 if 25 <= i < 32 else 0
+            test.feed([[t, 0, 0, smile, 0, 0, 0]], t)
+            if i == 30:
+                assert 0 < test.snapshot()["progress"] < 100
+            if i == 33:
+                assert test.snapshot()["detected"]
+                assert test.snapshot()["repeat"] == repeat + 1
+            if test.after != start_time:
+                break
+        assert test.after > start_time
+        assert len(test.trials["smile"]) == repeat + 1
+    while not test.result:
+        test.advance(test.after, skip=True)
+    assert test.result["patch"]["smile_hold_ms"] == 250
+    assert test.snapshot()["done"] and not test.snapshot()["reliable"]

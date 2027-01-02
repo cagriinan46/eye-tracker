@@ -52,7 +52,7 @@
 <h1 id="settingsHeading" class="sr-only">Ayarlar</h1>
 <div id="settingsDesktopActions" class="actions" hidden><button id="returnDesktop" class="primary">Masaüstüne dön</button></div>
 <section class="setting-section profile-section">
-  <h2>Kullanıcı Profilleri</h2>
+  <h2>Kullanıcı profili</h2>
   <div class="setting-row">
     <div><label for="profileList">Etkin profil</label><p>Profil oluşturunca veya değiştirince kamera kapanır. Yeni oturum için kalibrasyon gerekir.</p></div>
     <select id="profileList" class="gesture-select"></select>
@@ -62,48 +62,69 @@
     <button id="profileRename" class="quiet">Yeniden adlandır</button>
     <button id="profileDelete" class="quiet danger" disabled>Profili sil</button>
   </div>
+  <p id="profileStatus" role="status"></p>
   <form id="profileForm" class="setting-row" hidden>
     <label id="profilePrompt" for="profileName"></label>
     <input id="profileName" class="gesture-select" maxlength="40" autocomplete="off" required>
     <div class="actions"><button class="primary" id="profileSubmit">Kaydet</button><button type="button" class="quiet" id="profileCancel">Vazgeç</button></div>
   </form>
+</section>
+<section class="setting-section profile-section">
+  <h2>Kontrol ve hareketler</h2>
   <div id="profileModeRow" class="setting-row">
-    <div><label for="profileMode">Başlangıç kontrol yöntemi</label><p>Yeni oturumun ilk kalibrasyonunda kullanılır.</p></div>
+    <div><label for="profileMode">Kontrol yöntemi</label></div>
     <select id="profileMode" class="gesture-select"><option value="head">Baş kontrolü</option><option value="eye">Göz kontrolü</option><option value="hybrid">Hibrit kontrol</option></select>
   </div>
   <div class="setting-row">
-    <div><h3>Kişisel hareket testi</h3><p>Yüzünü dinlendir, ardından altı hareketi üçer kez dene. Test sırasında masaüstü kontrolü durur.</p></div>
+    <div><h3>Kişisel hareket testi</h3><p>Hangi hareketleri rahatça tekrarlayabildiğini ölç. Zorlandığın hareketleri atlayabilirsin. Ayarları değiştirmeden önce önerileri incele.</p></div>
     <button id="movementStart" class="quiet">Testi başlat</button>
   </div>
   <div id="movementResults" hidden>
     <h3>Son hareket testi</h3>
-    <p>Algılanan tekrarlar, ortanca süre ve 4 saniyelik nötr ölçümdeki tetiklemeler</p>
-    <div id="movementRows"></div>
+    <p>Her hareket için üç deneme yapılır. Son sütun, yüzün dinlenirken 4 saniyede kaç kez hareket algılandığını gösterir.</p>
+    <table>
+      <thead><tr><th>Hareket</th><th>Algılanan</th><th>Ortanca süre</th><th>Dinlenirken</th></tr></thead>
+      <tbody id="movementRows"></tbody>
+    </table>
     <ul id="movementReasons"></ul>
+    <p id="movementStatus" role="status"></p>
     <div class="actions">
       <button id="movementApply" class="primary">Önerileri etkin profile uygula</button>
       <button id="movementUndo" class="quiet">Son uygulamayı geri al</button>
     </div>
   </div>
   <dialog id="movementDialog" aria-labelledby="movementTitle">
-    <div aria-live="polite"><h2 id="movementTitle"></h2><p id="movementCue"></p></div>
+    <div class="movement-header"><span id="movementStep"></span><span id="movementRepeat"></span></div>
+    <div id="movementTrack" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h2 id="movementTitle"></h2>
+    <p id="movementCue" role="status"></p>
+    <progress id="movementMeter" max="100" value="0" aria-label="Hareket ölçümü"></progress>
+    <p id="movementFeedback"></p>
+    <p class="movement-note">Test sırasında masaüstü kontrolü durur. Yüz görüntüsü kaydedilmez.</p>
     <p id="movementError" role="alert"></p>
     <div class="actions">
-      <button id="movementFinish" class="primary">Sonuçları kaydet ve göster</button>
+      <button id="movementFinish" class="primary">Sonuçları kaydet</button>
       <button id="movementSkip" class="quiet">Bu hareketi atla</button>
-      <button id="movementCancel" class="quiet">Testi iptal et</button>
+      <button id="movementCancel" class="quiet">Kaydetmeden çık</button>
     </div>
   </dialog>
+</section>
+<section class="setting-section profile-section">
+  <h2>Sesli komutlar</h2>
   <div class="setting-row">
     <div><label for="microphone">Mikrofon</label><p>Sesli komut ve Türkçe dikte için kullanılır.</p><p id="micStatus" role="status"></p></div>
     <div class="actions"><select class="gesture-select" id="microphone"></select><button class="quiet" id="refreshMics">Yenile</button></div>
   </div>
-  <details>
-    <summary>Sesli komutlar</summary>
-    <p>Sağ menüden Sesli komut’u seç. Dinleniyor yazınca 4 saniye içinde tek komut söyle. Tıklama ve kaydırma için komut tanındığında imleci hedefte 1,2 saniye sabit tut.</p>
-    <p>Sol tık · Sağ tık · Çift tık · Yukarı kaydır · Aşağı kaydır · Klavyeyi aç · Klavyeyi kapat · Tarayıcıyı aç · Kafa ortala · Geri git · İleri git · Sayfayı yenile · Duraklat · Devam et</p>
+  <details class="voice-guide">
+    <summary>Hangi komutları söyleyebilirim?</summary>
+    <p>Sağ menüden Sesli komut’u seç. Dinleniyor yazınca 2 saniye içinde tek komut söyle. Tıklama ve kaydırma için komut tanındığında imleci hedefte 1 saniye sabit tut.</p>
+    <dl>
+      <dt>Fare</dt><dd>Sol tık · Sağ tık · Çift tık · Yukarı kaydır · Aşağı kaydır</dd>
+      <dt>Tarayıcı</dt><dd>Tarayıcıyı aç · Geri git · İleri git · Sayfayı yenile</dd>
+      <dt>Klavye</dt><dd>Klavyeyi aç · Klavyeyi kapat</dd>
+      <dt>Kontrol</dt><dd>Kafa ortala · Duraklat · Devam et</dd>
+    </dl>
   </details>
-  <p id="profileStatus" role="status"></p>
 </section>
 <section class="setting-section theme-section">
   <h2>Renk teması</h2>
@@ -203,7 +224,7 @@
   </div>
 </section>
 </div></main></section>
-<section id="measurement" class="measurement"><p id="checkInstruction" hidden></p><div id="fixation" class="fixation"><span class="fixation-center"></span><span class="measure-bar"><i id="measureProgress"></i></span><span id="measureLabel" class="measure-label"></span></div><div id="calibrationRetry" class="measure-info hidden"><p id="retryMessage"></p><button id="retryCalibration" class="primary">Bu noktayı tekrar dene</button></div><div id="fitting" class="measure-info hidden">Kalibrasyon hazırlanıyor…</div><div id="eyeRound" class="measure-info hidden" role="status"><h1>Sıra gözlerinde</h1><p>Başını sabit tut. Noktaları yalnız gözlerinle izle.</p></div><button id="cancelMeasure" class="quiet">Kalibrasyonu bitir · Esc</button></section>
+<section id="measurement" class="measurement"><p id="checkInstruction" hidden></p><div id="fixation" class="fixation"><span class="fixation-center"></span><span class="measure-bar"><i id="measureProgress"></i></span><span id="measureLabel" class="measure-label"></span></div><div id="calibrationRetry" class="measure-info hidden"><p id="retryMessage"></p><button id="retryCalibration" class="primary">Bu noktayı tekrar dene</button></div><div id="fitting" class="measure-info hidden">Kalibrasyon hazırlanıyor…</div><div id="headRound" class="measure-info hidden" role="status"><h1>Sıra baş hareketlerinde</h1><p>Noktaya bak ve burnunu ona doğru çevir. Nokta değişene kadar sabit kal.</p></div><div id="eyeRound" class="measure-info hidden" role="status"><h1>Sıra gözlerinde</h1><p>Başını sabit tut. Noktaları yalnız gözlerinle izle.</p></div><button id="cancelMeasure" class="quiet">Kalibrasyonu bitir · Esc</button></section>
 <section id="ready" class="results ready hidden">
   <h1>Kalibrasyon tamamlandı</h1>
   <p id="readyCopy">İmleci baş hareketlerinle yönlendirebilirsin. Masaüstünde komutlar ekranın sağ kenarında.</p>
